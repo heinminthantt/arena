@@ -1,31 +1,18 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist } from "next/font/google";
 import "./globals.css";
-import "./bright.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+const geist = Geist({ variable: "--font-geist", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "CyberShield Arena",
-  description:
-    "CyberShield Arena: an interactive cyber safety game show for the UCS Magway IT and Cyber Youth Panel. Demo build, all records stored on this device.",
+  description: "Learn, play, earn your shield. Twelve short missions about the scams students actually meet. UCS Magway IT and Cyber Youth Panel.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html
-      lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
-    >
-      <body className="min-h-full flex flex-col">{children}</body>
+    <html lang="en" className={`${geist.variable} antialiased`}>
+      <body>{children}</body>
     </html>
   );
 }
