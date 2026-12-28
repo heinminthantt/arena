@@ -12,7 +12,7 @@ export default async function ArenaPage() {
   const token = store.get(SESSION_COOKIE)?.value ?? "";
   const p = token ? await playerFromToken(token).catch(() => null) : null;
   const initialPlayer: InitialPlayer | null = p
-    ? { id: String(p.id), username: String(p.username ?? ""), nickname: String(p.nickname), classCode: String(p.classCode) }
+    ? { id: String(p.id), username: String(p.username ?? ""), nickname: String(p.nickname), classCode: String(p.classCode), shield: String(p.shield ?? "#141310") }
     : null;
   return <ArenaApp initialLang={lang} initialPlayer={initialPlayer} />;
 }

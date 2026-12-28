@@ -22,6 +22,7 @@ export async function ensureTables() {
         PRIMARY KEY (player_id, mission_id))`;
       await db`ALTER TABLE players ADD COLUMN IF NOT EXISTS username TEXT`;
       await db`ALTER TABLE players ADD COLUMN IF NOT EXISTS password_hash TEXT`;
+      await db`ALTER TABLE players ADD COLUMN IF NOT EXISTS shield_color TEXT NOT NULL DEFAULT '#141310'`;
       await db`CREATE UNIQUE INDEX IF NOT EXISTS players_username_idx ON players (username) WHERE username IS NOT NULL`;
       await db`CREATE TABLE IF NOT EXISTS sessions (
         token_hash TEXT PRIMARY KEY, player_id TEXT NOT NULL REFERENCES players(id),

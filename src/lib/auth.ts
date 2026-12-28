@@ -51,7 +51,7 @@ export async function playerFromToken(token: string) {
   if (!token) return null;
   const db = await ensureTables().catch(() => null);
   if (!db) return null;
-  const rows = await db`SELECT p.id, p.nickname, p.username, p.class_code AS "classCode"
+  const rows = await db`SELECT p.id, p.nickname, p.username, p.class_code AS "classCode", p.shield_color AS shield
     FROM sessions s JOIN players p ON p.id = s.player_id
     WHERE s.token_hash = ${hashToken(token)} AND s.expires_at > now()`;
   return rows[0] ?? null;

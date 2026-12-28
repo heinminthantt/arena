@@ -6,13 +6,13 @@ export async function POST(req: Request) {
   const password = typeof body.password === "string" ? body.password : "";
   const db = await ensureTables().catch(() => null);
   if (!db) return Response.json({ error: "Accounts need the online database. Guest play still works on this device." }, { status: 503 });
-  const rows = await db`SELECT id, nickname, username, class_code AS "classCode", password_hash AS "passwordHash"
+  const rows = await db`SELECT id, nickname, username, class_code AS "classCode", shield_color AS shield, password_hash AS "passwordHash"
     FROM players WHERE username = ${username}`;
   const p = rows[0];
   if (!p || !verifyPassword(password, p.passwordHash as string | null))
     return Response.json({ error: "Wrong username or password." }, { status: 401 });
   const token = await createSession(db, p.id as string);
   return Response.json(
-    { mode: "neon", playerId: p.id, username: p.username, nickname: p.nickname, classCode: p.classCode, results: await playerResults(db, p.id as string) },
+    { mode: "neon", playerId: p.id, username: p.username, nickname: p.nickname, classCode: p.classCode, shield: p.shield, results: await playerResults(db, p.id as string) },
     { headers: { "set-cookie": sessionCookie(token) } });
 }

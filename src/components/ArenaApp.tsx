@@ -4,9 +4,10 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CHAPTERS, MISSIONS, UI, type L, type Lang, type Mission } from "@/lib/content";
 import { MAX_MISSION_SCORE, rankFor, runScore, starsFor } from "@/lib/scoring";
+import { SHIELDS, cleanShield } from "@/lib/shield";
 
 type View = "home" | "journey" | "ranks" | "profile" | "play" | "presenter" | "review" | "admin" | "adminLogin" | "login" | "ai";
-export interface InitialPlayer { id: string; username: string; nickname: string; classCode: string }
+export interface InitialPlayer { id: string; username: string; nickname: string; classCode: string; shield: string }
 const PATHS: Record<string, View> = { "/": "home", "/journey": "journey", "/ranks": "ranks", "/profile": "profile",
   "/login": "login", "/review": "review", "/presenter": "presenter",
   "/admin": "admin", "/admin/login": "adminLogin", "/ai": "ai" };
@@ -18,10 +19,6 @@ interface State {
   shield: string; results: Record<string, Result>; events: Ev[]; run: Run | null; synced: boolean;
 }
 const KEY = "cybershield-arena-v2";
-const SHIELDS = [
-  { color: "#141310", at: 0 }, { color: "#7fb98e", at: 500 }, { color: "#7aa7c7", at: 1500 },
-  { color: "#d48bb0", at: 3000 }, { color: "#c6f135", at: 4500 },
-];
 const fresh = (): State => ({ lang: "en", nickname: "", username: "", classCode: "", playerId: "", token: "", shield: "#141310", results: {}, events: [], run: null, synced: false });
 
 function Shield({ color, size = 54 }: { color: string; size?: number }) {
@@ -69,7 +66,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
   const routePhase = (missionMatch?.[2] ?? "learn") as Run["phase"];
   const view: View = missionMatch ? "play" : (PATHS[pathname] ?? "home");
   const [S, setS] = useState<State | null>(null);
-  const [board, setBoard] = useState<{ nickname: string; classCode: string; points: number; stars: number; missions: number }[]>([]);
+  const [board, setBoard] = useState<{ nickname: string; classCode: string; shield?: string; points: number; stars: number; missions: number }[]>([]);
   const [boardMode, setBoardMode] = useState("local");
   const [boardScope, setBoardScope] = useState<"all" | "class">("all");
   const [nick, setNick] = useState("");
@@ -88,7 +85,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
     const cookieLang = document.cookie.match(/(?:^|; )arena_lang=(en|my)/)?.[1] as Lang | undefined;
     if (cookieLang) initial.lang = cookieLang;
     if (initialPlayer) { initial.playerId = initialPlayer.id; initial.username = initialPlayer.username;
-      initial.nickname = initialPlayer.nickname; initial.classCode = initialPlayer.classCode; initial.synced = true; }
+      initial.nickname = initialPlayer.nickname; initial.classCode = initialPlayer.classCode; initial.shield = cleanShield(initialPlayer.shield); initial.synced = true; }
     if (routeMissionId && MISSIONS.some(m => m.id === routeMissionId)) {
       if (!initial.run || initial.run.missionId !== routeMissionId)
         initial.run = { missionId: routeMissionId, phase: routePhase, index: 0, answers: [null, null, null], picked: null };
@@ -99,9 +96,9 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
     fetch("/api/auth/me").then(r => r.json()).then(async d => {
       if (!d.player) return;
       const sync = await fetch("/api/sync", { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ results: initial.results }) }).then(r => r.json()).catch(() => null);
+        body: JSON.stringify({ results: initial.results, shield: initial.shield }) }).then(r => r.json()).catch(() => null);
       setS(prev => prev ? { ...prev, playerId: d.player.id, username: d.player.username ?? "", nickname: d.player.nickname,
-        classCode: d.player.classCode, synced: true, results: sync?.results ?? d.results ?? prev.results } : prev);
+        classCode: d.player.classCode, shield: cleanShield(sync?.shield ?? d.player.shield ?? prev.shield), synced: true, results: sync?.results ?? d.results ?? prev.results } : prev);
     }).catch(() => {});
   }, []);
   useEffect(() => { if (S && loaded.current) { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* full */ } } }, [S]);
@@ -162,11 +159,20 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
     return score;
   };
 
-  const applyAccount = async (d: { playerId: string; username: string; nickname: string; classCode: string; results?: Record<string, Result> }) => {
+  const applyAccount = async (d: { playerId: string; username: string; nickname: string; classCode: string; shield?: string; results?: Record<string, Result> }) => {
     const sync = await fetch("/api/sync", { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ results: S.results }) }).then(r => r.json()).catch(() => null);
+      body: JSON.stringify({ results: S.results, shield: S.shield }) }).then(r => r.json()).catch(() => null);
     mut(s => { s.playerId = d.playerId; s.username = d.username; s.nickname = d.nickname; s.classCode = d.classCode;
+      s.shield = cleanShield(sync?.shield ?? d.shield ?? s.shield);
       s.token = ""; s.synced = true; if (sync?.results) s.results = sync.results; else if (d.results) s.results = d.results; });
+  };
+  const chooseShield = async (color: string) => {
+    mut(d => { d.shield = color; });
+    if (!S.username) return;
+    const r = await fetch("/api/shield", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ shield: color }) }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (r?.ok && d.shield) mut(s => { s.shield = cleanShield(d.shield); });
   };
   const auth = async () => {
     setBusy(true); setAuthMsg("");
@@ -445,7 +451,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
   }
 
   if (view === "ranks") {
-    const rows = board.length ? board : [{ nickname: S.nickname || t(UI.guest), classCode: S.classCode || "-", points, stars: totalStars, missions: doneCount }];
+    const rows = board.length ? board : [{ nickname: S.nickname || t(UI.guest), classCode: S.classCode || "-", shield: S.shield, points, stars: totalStars, missions: doneCount }];
     body = (
       <div className="fade">
         <h1 className="h-title">{t(UI.leaderboard)}</h1>
@@ -457,7 +463,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
         <table className="board">
           <thead><tr><th>#</th><th>{t(UI.nickname)}</th><th>{t(UI.classCode)}</th><th>{t(UI.points)}</th><th>{t(UI.stars)}</th></tr></thead>
           <tbody>{rows.map((r, i) => (
-            <tr key={i}><td>{i + 1}</td><td><b>{r.nickname}</b></td><td>{r.classCode}</td><td><b>{r.points.toLocaleString()}</b></td><td>{r.stars}</td></tr>
+            <tr key={i}><td>{i + 1}</td><td><span style={{ display: "inline-flex", alignItems: "center", gap: ".55rem" }}><Shield color={cleanShield(r.shield)} size={26} /><b>{r.nickname}</b></span></td><td>{r.classCode}</td><td><b>{r.points.toLocaleString()}</b></td><td>{r.stars}</td></tr>
           ))}</tbody>
         </table>
         {!S.playerId ? <div style={{ marginTop: "1.6rem" }}><Link className="cta" href="/login"><span>{t(UI.joinTitle)}</span><span aria-hidden="true">→</span></Link></div> : null}
@@ -482,9 +488,16 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
               <p className="sub" style={{ margin: ".2rem 0 0" }}>{t(UI.shieldSub)}</p>
               <div style={{ display: "flex", gap: ".6rem", marginTop: ".8rem", flexWrap: "wrap" }}>
                 {SHIELDS.map(s => (
-                  <button key={s.color} className={`swatch ${S.shield === s.color ? "on" : ""}`} style={{ background: s.color }}
-                    disabled={points < s.at} aria-label={`Shield colour, unlocks at ${s.at} points`}
-                    onClick={() => mut(d => { d.shield = s.color; })} />
+                  <span key={s.color} style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", gap: ".3rem" }}>
+                    <button type="button" className={`swatch ${S.shield === s.color ? "on" : ""}`} style={{ background: s.color }}
+                      disabled={points < s.at} aria-pressed={S.shield === s.color}
+                      aria-label={points < s.at ? `Shield colour, unlocks at ${s.at} points` : "Choose this shield colour"}
+                      title={points < s.at ? `Unlocks at ${s.at.toLocaleString()} points` : "Choose this shield colour"}
+                      onClick={() => chooseShield(s.color)} />
+                    <small style={{ color: "var(--faint)", fontSize: ".72rem", fontWeight: 700 }}>
+                      {points < s.at ? `${s.at.toLocaleString()} pts` : S.shield === s.color ? (lang === "en" ? "Current" : "အခု") : (lang === "en" ? "Open" : "ပွင့်ပြီ")}
+                    </small>
+                  </span>
                 ))}
               </div>
             </div>

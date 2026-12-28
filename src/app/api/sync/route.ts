@@ -1,6 +1,7 @@
 import { ensureTables } from "@/lib/db";
 import { playerFromRequest, playerResults } from "@/lib/auth";
 import { MAX_MISSION_SCORE, starsFor } from "@/lib/scoring";
+import { cleanShield, shieldUnlockAt } from "@/lib/shield";
 /* Merge this device's local best scores into the account (best wins,
    attempts not inflated), then return the server truth so every device
    converges on the same progress and leaderboard. */
@@ -21,5 +22,16 @@ export async function POST(req: Request) {
         best_score = GREATEST(mission_results.best_score, EXCLUDED.best_score),
         stars = GREATEST(mission_results.stars, EXCLUDED.stars), updated_at = now()`;
   }
-  return Response.json({ mode: "neon", results: await playerResults(db, p.id as string) });
+  /* Shield colour chosen on this device migrates to the account when
+     it is a real colour unlocked by the merged points. */
+  const unlockAt = shieldUnlockAt(body.shield);
+  if (unlockAt !== null) {
+    const rows = await db`SELECT COALESCE(SUM(best_score),0)::int AS points
+      FROM mission_results WHERE player_id = ${p.id}`;
+    if (Number(rows[0]?.points ?? 0) >= unlockAt)
+      await db`UPDATE players SET shield_color = ${cleanShield(body.shield)} WHERE id = ${p.id}`;
+  }
+  const me = await db`SELECT shield_color AS shield FROM players WHERE id = ${p.id}`;
+  return Response.json({ mode: "neon", shield: me[0]?.shield ?? cleanShield(body.shield),
+    results: await playerResults(db, p.id as string) });
 }
