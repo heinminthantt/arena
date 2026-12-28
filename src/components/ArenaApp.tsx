@@ -1,9 +1,15 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { CHAPTERS, MISSIONS, UI, type L, type Lang, type Mission } from "@/lib/content";
 import { MAX_MISSION_SCORE, rankFor, runScore, starsFor } from "@/lib/scoring";
 
-type View = "home" | "journey" | "ranks" | "profile" | "play" | "presenter" | "review" | "admin";
+type View = "home" | "journey" | "ranks" | "profile" | "play" | "presenter" | "review" | "admin" | "adminLogin" | "login" | "register";
+export interface InitialPlayer { id: string; username: string; nickname: string; classCode: string }
+const PATHS: Record<string, View> = { "/": "home", "/journey": "journey", "/ranks": "ranks", "/profile": "profile",
+  "/login": "login", "/register": "register", "/review": "review", "/presenter": "presenter",
+  "/admin": "admin", "/admin/login": "adminLogin" };
 interface Result { best: number; stars: number; attempts: number }
 interface Ev { missionId: string; q: number; correct: boolean; ts: number }
 interface Run { missionId: string; phase: "learn" | "quiz" | "result"; index: number; answers: (boolean | null)[]; picked: number | null }
@@ -54,13 +60,19 @@ function Backdrop({ intensity }: { intensity: "strong" | "medium" | "subtle" }) 
   );
 }
 
-export default function ArenaApp() {
+export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
+  { initialLang?: Lang; initialPlayer?: InitialPlayer | null }) {
+  const pathname = usePathname() ?? "/";
+  const router = useRouter();
+  const missionMatch = pathname.match(/^\/mission\/([^/]+)(?:\/(quiz|result))?\/?$/);
+  const routeMissionId = missionMatch?.[1] ?? "";
+  const routePhase = (missionMatch?.[2] ?? "learn") as Run["phase"];
+  const view: View = missionMatch ? "play" : (PATHS[pathname] ?? "home");
   const [S, setS] = useState<State | null>(null);
-  const [view, setView] = useState<View>("home");
   const [board, setBoard] = useState<{ nickname: string; classCode: string; points: number; stars: number; missions: number }[]>([]);
   const [boardMode, setBoardMode] = useState("local");
   const [nick, setNick] = useState(""); const [code, setCode] = useState("");
-  const [authMode, setAuthMode] = useState<"create" | "login">("create");
+  const [authMode, setAuthMode] = useState<"create" | "login">(view === "login" ? "login" : "create");
   const [password, setPassword] = useState(""); const [authMsg, setAuthMsg] = useState(""); const [busy, setBusy] = useState(false);
   const [adminPw, setAdminPw] = useState(""); const [adminMsg, setAdminMsg] = useState("");
   const [accounts, setAccounts] = useState<{ id: string; username: string; nickname: string; classCode: string; points: number; missions: number }[] | null>(null);
@@ -68,11 +80,19 @@ export default function ArenaApp() {
   const loaded = useRef(false);
 
   useEffect(() => {
-    let initial = fresh();
+    let initial = { ...fresh(), lang: initialLang };
     try { const raw = localStorage.getItem(KEY); if (raw) initial = { ...fresh(), ...JSON.parse(raw) }; } catch { /* fresh */ }
+    const cookieLang = document.cookie.match(/(?:^|; )arena_lang=(en|my)/)?.[1] as Lang | undefined;
+    if (cookieLang) initial.lang = cookieLang;
+    if (initialPlayer) { initial.playerId = initialPlayer.id; initial.username = initialPlayer.username;
+      initial.nickname = initialPlayer.nickname; initial.classCode = initialPlayer.classCode; initial.synced = true; }
+    if (routeMissionId && MISSIONS.some(m => m.id === routeMissionId)) {
+      if (!initial.run || initial.run.missionId !== routeMissionId)
+        initial.run = { missionId: routeMissionId, phase: routePhase, index: 0, answers: [null, null, null], picked: null };
+      else if (initial.run.phase !== routePhase && routePhase !== "result") initial.run.phase = routePhase;
+    }
     loaded.current = true;
     setS(initial); // eslint-disable-line react-hooks/set-state-in-effect -- hydrating from localStorage once
-    if (initial.run) setView("play");
     fetch("/api/auth/me").then(r => r.json()).then(async d => {
       if (!d.player) return;
       const sync = await fetch("/api/sync", { method: "POST", headers: { "content-type": "application/json" },
@@ -82,7 +102,13 @@ export default function ArenaApp() {
     }).catch(() => {});
   }, []);
   useEffect(() => { if (S && loaded.current) { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* full */ } } }, [S]);
-  useEffect(() => { window.scrollTo(0, 0); }, [view]);
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  useEffect(() => {
+    if (view !== "admin") return;
+    fetch("/api/admin/accounts").then(r => r.json().then(d => ({ ok: r.ok, d })))
+      .then(({ ok, d }) => { if (ok) setAccounts(d.accounts ?? []); else { setAdminMsg(d.error ?? "Could not load accounts."); setAccounts(null); } })
+      .catch(() => setAccounts(null));
+  }, [view]);
 
   const points = useMemo(() => S ? Object.values(S.results).reduce((a, r) => a + r.best, 0) : 0, [S]);
   const doneCount = S ? Object.keys(S.results).length : 0;
@@ -111,7 +137,7 @@ export default function ArenaApp() {
 
   const startMission = (m: Mission) => {
     mut(d => { d.run = { missionId: m.id, phase: "learn", index: 0, answers: [null, null, null], picked: null }; });
-    setView("play");
+    router.push(`/mission/${m.id}`);
   };
 
   const finishRun = (m: Mission, answers: boolean[]) => {
@@ -145,7 +171,7 @@ export default function ArenaApp() {
         body: JSON.stringify({ username: nick, password, nickname: nick, classCode: code }) });
       const d = await r.json();
       if (!r.ok) { setAuthMsg(d.error ?? "Something went wrong. Try again."); return; }
-      await applyAccount(d); setPassword("");
+      await applyAccount(d); setPassword(""); router.push("/profile");
       setAuthMsg(lang === "en" ? `Logged in as ${d.username}. Your points now sync on every device.` : `${d.username} အဖြစ် ဝင်ပြီးပြီ။ Points တွေ စက်တိုင်းမှာ sync ဖြစ်မယ်။`);
     } catch { setAuthMsg(lang === "en" ? "No connection. Guest play still works." : "Connection မရှိပါ။ Guest အဖြစ် ကစားလို့ရပါတယ်။"); }
     finally { setBusy(false); }
@@ -153,7 +179,7 @@ export default function ArenaApp() {
   const logout = async () => {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
     const langKeep = S.lang;
-    setS({ ...fresh(), lang: langKeep }); setNick(""); setCode(""); setPassword(""); setAuthMsg(""); setView("home");
+    setS({ ...fresh(), lang: langKeep }); setNick(""); setCode(""); setPassword(""); setAuthMsg(""); router.push("/");
   };
   const adminLogin = async () => {
     setAdminMsg("");
@@ -161,7 +187,7 @@ export default function ArenaApp() {
       body: JSON.stringify({ password: adminPw }) }).catch(() => null);
     const d = r ? await r.json().catch(() => ({})) : {};
     if (!r?.ok) { setAdminMsg(d.error ?? "Admin login failed."); return; }
-    setAdminPw(""); loadAccounts();
+    setAdminPw(""); router.push("/admin");
   };
   const loadAccounts = async () => {
     const r = await fetch("/api/admin/accounts").catch(() => null);
@@ -185,17 +211,19 @@ export default function ArenaApp() {
 
   const dock = (
     <nav className="dock" aria-label="Main">
-      {(["home", "journey", "ranks", "profile"] as View[]).map(v => (
-        <button key={v} className={view === v || (v === "journey" && view === "play") ? "on" : ""} onClick={() => setView(v)}>
-          {t(UI[v as "home" | "journey" | "ranks" | "profile"])}
-        </button>
+      {([["home", "/"], ["journey", "/journey"], ["ranks", "/ranks"], ["profile", "/profile"]] as const).map(([v, href]) => (
+        <Link key={v} href={href} className={view === v || (v === "journey" && view === "play") || (v === "profile" && (view === "login" || view === "register" || view === "admin" || view === "adminLogin")) ? "on" : ""}>
+          {t(UI[v])}
+        </Link>
       ))}
     </nav>
   );
   const topbar = (
     <header className="topbar">
       <span className="wordmark">CyberShield</span>
-      <button className="langbtn" onClick={() => mut(d => { d.lang = lang === "en" ? "my" : "en"; })} aria-label="Switch language">
+      <button className="langbtn" onClick={() => { const next = lang === "en" ? "my" : "en";
+        document.cookie = `arena_lang=${next}; Path=/; SameSite=Lax; Max-Age=${60 * 60 * 24 * 365}`;
+        mut(d => { d.lang = next; }); }} aria-label="Switch language">
         {lang === "en" ? "EN · မြန်မာ" : "မြန်မာ · EN"}
       </button>
     </header>
@@ -205,12 +233,12 @@ export default function ArenaApp() {
     const r = S.results[m.id];
     const ch = CHAPTERS[m.chapter - 1];
     return (
-      <button key={m.id} className="row" onClick={() => startMission(m)}>
+      <Link key={m.id} className="row" href={`/mission/${m.id}`} onClick={() => mut(d => { d.run = { missionId: m.id, phase: "learn", index: 0, answers: [null, null, null], picked: null }; })}>
         <span className="num">{String(i + 1).padStart(2, "0")}</span>
         <span className="chip" style={{ background: ch.color }} />
         <span style={{ minWidth: 0 }}><b>{t(m.title)}</b><small>{r ? `${t(UI.complete)} · ${r.best} pts` : t(m.sub)}</small></span>
         <span className="stars">{r ? stars(r.stars) : "☆☆☆"}</span>
-      </button>
+      </Link>
     );
   };
 
@@ -230,7 +258,7 @@ export default function ArenaApp() {
               <div className="stat"><b>{rank.rank[lang]}</b><span>{t(UI.rank)}</span></div>
               <div className="stat"><b>{doneCount} / 12</b><span>{t(UI.missions)}</span></div>
             </div>
-            <button className="cta" onClick={() => S.run ? setView("play") : startMission(nextMission)}>
+            <button className="cta" onClick={() => S.run ? router.push(`/mission/${S.run.missionId}${S.run.phase === "learn" ? "" : "/" + S.run.phase}`) : startMission(nextMission)}>
               <span>{t(UI.continue)} · {t(S.run ? missionById(S.run.missionId).title : nextMission.title)}</span><span aria-hidden="true">→</span>
             </button>
             <p className="sub" style={{ marginTop: "1rem" }}>
@@ -267,8 +295,8 @@ export default function ArenaApp() {
           ))}
         </div>
         <div style={{ marginTop: "2rem", display: "flex", gap: ".8rem", flexWrap: "wrap" }}>
-          <button className="ghost" onClick={() => setView("review")}>{t(UI.mistakes)}</button>
-          <button className="ghost" onClick={() => setView("presenter")}>{t(UI.presenter)}</button>
+          <Link className="ghost" href="/review">{t(UI.mistakes)}</Link>
+          <Link className="ghost" href="/presenter">{t(UI.presenter)}</Link>
         </div>
       </div>
     );
@@ -298,7 +326,7 @@ export default function ArenaApp() {
           <p className="learn-body">{t(card.body)}</p>
           {card.example ? <div className="msg">{t(card.example)}</div> : null}
           <div className="sticky-cta">
-            <button className="cta" onClick={() => mut(d => { if (!d.run) return; if (d.run.index < 2) d.run.index += 1; else { d.run.phase = "quiz"; d.run.index = 0; } })}>
+            <button className="cta" onClick={() => { mut(d => { if (!d.run) return; if (d.run.index < 2) d.run.index += 1; else { d.run.phase = "quiz"; d.run.index = 0; } }); if (run.index >= 2) router.push(`/mission/${m.id}/quiz`); }}>
               <span>{run.index < 2 ? t(UI.next) : t(UI.startQuiz)}</span><span aria-hidden="true">→</span>
             </button>
             <button className="ghost" style={{ marginTop: ".8rem" }} onClick={() => mut(d => { if (d.run && d.run.index > 0) d.run.index -= 1; })} disabled={run.index === 0}>{t(UI.back)}</button>
@@ -330,7 +358,7 @@ export default function ArenaApp() {
                   else {
                     const answers = run.answers.map(a => a === true);
                     finishRun(m, answers);
-                    mut(d => { if (d.run) { d.run.phase = "result"; d.run.picked = null; } });
+                    mut(d => { if (d.run) { d.run.phase = "result"; d.run.picked = null; } }); router.push(`/mission/${m.id}/result`);
                   }
                 }}><span>{run.index < 2 ? t(UI.nextQuestion) : t(UI.result)}</span><span aria-hidden="true">→</span></button>
               </div>
@@ -358,7 +386,7 @@ export default function ArenaApp() {
           <div className="sticky-cta" style={{ display: "grid", gap: ".8rem" }}>
             {next ? <button className="cta lime" onClick={() => startMission(next)}><span>{t(UI.nextMission)} · {t(next.title)}</span><span aria-hidden="true">→</span></button> : null}
             <button className="ghost" onClick={() => startMission(m)}>{t(UI.replay)}</button>
-            <button className="ghost" onClick={() => { mut(d => { d.run = null; }); setView("home"); }}>{t(UI.homeBtn)}</button>
+            <Link className="ghost" href="/" onClick={() => mut(d => { d.run = null; })}>{t(UI.homeBtn)}</Link>
           </div>
         </div>
       );
@@ -377,12 +405,12 @@ export default function ArenaApp() {
             <tr key={i}><td>{i + 1}</td><td><b>{r.nickname}</b></td><td>{r.classCode}</td><td><b>{r.points.toLocaleString()}</b></td><td>{r.stars}</td></tr>
           ))}</tbody>
         </table>
-        {!S.playerId ? <div style={{ marginTop: "1.6rem" }}><button className="cta" onClick={() => setView("profile")}><span>{t(UI.joinTitle)}</span><span aria-hidden="true">→</span></button></div> : null}
+        {!S.playerId ? <div style={{ marginTop: "1.6rem" }}><Link className="cta" href="/register"><span>{t(UI.joinTitle)}</span><span aria-hidden="true">→</span></Link></div> : null}
       </div>
     );
   }
 
-  if (view === "profile") {
+  if (view === "profile" || view === "login" || view === "register") {
     body = (
       <div className="fade">
         <h1 className="h-title">{t(UI.profile)}</h1>
@@ -423,8 +451,8 @@ export default function ArenaApp() {
           ) : (
             <>
               <div style={{ display: "flex", gap: ".6rem", marginBottom: "1rem", flexWrap: "wrap" }}>
-                <button className={authMode === "create" ? "ghost on" : "ghost"} onClick={() => setAuthMode("create")}>{lang === "en" ? "Create account" : "Account ဖွင့်မယ်"}</button>
-                <button className={authMode === "login" ? "ghost on" : "ghost"} onClick={() => setAuthMode("login")}>{lang === "en" ? "Log in" : "ဝင်မယ်"}</button>
+                <button className={authMode === "create" ? "ghost on" : "ghost"} onClick={() => { setAuthMode("create"); if (view === "login") router.push("/register"); }}>{lang === "en" ? "Create account" : "Account ဖွင့်မယ်"}</button>
+                <button className={authMode === "login" ? "ghost on" : "ghost"} onClick={() => { setAuthMode("login"); if (view === "register") router.push("/login"); }}>{lang === "en" ? "Log in" : "ဝင်မယ်"}</button>
               </div>
               <label className="flabel" htmlFor="nick">{lang === "en" ? "Username" : "Username"}</label>
               <input id="nick" className="input" value={nick} placeholder="e.g. shieldstar" autoComplete="username" onChange={e => setNick(e.target.value)} maxLength={24} />
@@ -442,10 +470,10 @@ export default function ArenaApp() {
           {authMsg ? <p className="sub" style={{ marginTop: "1rem" }} role="status">{authMsg}</p> : null}
         </div>
         <div style={{ display: "flex", gap: ".8rem", flexWrap: "wrap" }}>
-          <button className="ghost" onClick={() => setView("review")}>{t(UI.mistakes)}</button>
-          <button className="ghost" onClick={() => setView("presenter")}>{t(UI.presenter)}</button>
-          <button className="ghost" onClick={() => { setView("admin"); loadAccounts(); }}>Admin</button>
-          <button className="ghost" onClick={() => { if (window.confirm(t(UI.reset) + "?")) { const langKeep = S.lang; setS({ ...fresh(), lang: langKeep }); setView("home"); } }}>{t(UI.reset)}</button>
+          <Link className="ghost" href="/review">{t(UI.mistakes)}</Link>
+          <Link className="ghost" href="/presenter">{t(UI.presenter)}</Link>
+          <Link className="ghost" href="/admin">Admin</Link>
+          <button className="ghost" onClick={() => { if (window.confirm(t(UI.reset) + "?")) { const langKeep = S.lang; setS({ ...fresh(), lang: langKeep }); router.push("/"); } }}>{t(UI.reset)}</button>
         </div>
       </div>
     );
@@ -507,7 +535,7 @@ export default function ArenaApp() {
     );
   }
 
-  if (view === "admin") {
+  if (view === "admin" || view === "adminLogin") {
     body = (
       <div className="fade">
         <h1 className="h-title">Admin</h1>
@@ -535,7 +563,7 @@ export default function ArenaApp() {
             </table>
             <div style={{ display: "flex", gap: ".8rem", flexWrap: "wrap", marginTop: "1.6rem" }}>
               <button className="ghost" onClick={loadAccounts}>Refresh</button>
-              <button className="ghost" onClick={async () => { await fetch("/api/admin/login", { method: "DELETE" }).catch(() => {}); setAccounts(null); setCreated(""); }}>Admin log out</button>
+              <button className="ghost" onClick={async () => { await fetch("/api/admin/login", { method: "DELETE" }).catch(() => {}); setAccounts(null); setCreated(""); router.push("/admin/login"); }}>Admin log out</button>
             </div>
           </>
         )}

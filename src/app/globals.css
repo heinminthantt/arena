@@ -89,10 +89,10 @@ button { cursor: pointer; }
 @media (min-width: 1024px) { .sticky-cta { max-width: 34rem; } }
 
 .dock { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(1.1rem, env(safe-area-inset-bottom)); z-index: 40; display: flex; gap: 2px; background: rgba(250,247,240,.90); backdrop-filter: blur(34px) saturate(190%); -webkit-backdrop-filter: blur(34px) saturate(190%); border: 1px solid rgba(255,255,255,.85); border-radius: 999px; padding: 6px; box-shadow: 0 16px 36px rgba(50,42,18,.20), inset 0 1px 0 rgba(255,255,255,.9), inset 0 -1px 0 rgba(255,255,255,.35); max-width: calc(100vw - 1.5rem); }
-.dock button { border: 0; background: transparent; padding: .65rem 1.05rem; min-height: 3rem; border-radius: 999px; font-size: .88rem; font-weight: 700; color: #4c473c; white-space: nowrap; }
-.dock button.on { background: var(--ink); color: var(--cream); }
-@media (min-width: 1920px) { .dock button { min-height: 3.75rem; padding: .8rem 1.5rem; } }
-@media (max-width: 380px) { .dock button { padding: .6rem .7rem; font-size: .82rem; } }
+.dock button, .dock a { border: 0; background: transparent; padding: .65rem 1.05rem; min-height: 3rem; border-radius: 999px; font-size: .88rem; font-weight: 700; color: #4c473c; white-space: nowrap; }
+.dock button.on, .dock a.on { background: var(--ink); color: var(--cream); }
+@media (min-width: 1920px) { .dock button, .dock a { min-height: 3.75rem; padding: .8rem 1.5rem; } }
+@media (max-width: 380px) { .dock button, .dock a { padding: .6rem .7rem; font-size: .82rem; } }
 
 .card { background: var(--card); border: 1px solid var(--line-soft); border-radius: 1.4rem; padding: 1.5rem; margin-bottom: 1.2rem; }
 .input { width: 100%; border: 1px solid var(--line); background: #fff; border-radius: 1rem; padding: .95rem 1.1rem; min-height: 3.5rem; font-size: 1rem; color: var(--ink); margin-bottom: .8rem; }
@@ -119,8 +119,8 @@ table.board td { padding: .9rem .4rem; border-bottom: 1px solid var(--line-soft)
 /* Burmese needs taller line height and no tight tracking */
 .shell[data-lang="my"] .hero { line-height: 1.22; letter-spacing: 0; }
 .shell[data-lang="my"] .q, .shell[data-lang="my"] .h-title { line-height: 1.4; letter-spacing: 0; }
-.shell[data-lang="my"] .dock button { font-size: .8rem; padding: .6rem .65rem; }
-@media (max-width: 430px) { .dock button { padding: .6rem .62rem; font-size: .8rem; } }
+.shell[data-lang="my"] .dock button, .dock a { font-size: .8rem; padding: .6rem .65rem; }
+@media (max-width: 430px) { .dock button, .dock a { padding: .6rem .62rem; font-size: .8rem; } }
 
 /* Play screens: deliberate column that grows in steps, never stretched sea */
 .play-wrap { width: 100%; margin: 0 auto; }
@@ -234,3 +234,6 @@ html, body { overflow-x: clip; }
 .ghost.on { background: var(--ink); color: var(--cream); border-color: var(--ink); }
 .ghost.danger { color: #b03a2e; border-color: rgba(176,58,46,.4); min-height: 2.75rem; padding: .45rem .9rem; }
 table.board td { overflow-wrap: anywhere; }
+
+a.cta, a.ghost, a.row, .dock a { text-decoration: none; }
+.dock a { display: inline-flex; align-items: center; }

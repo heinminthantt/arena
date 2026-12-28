@@ -47,8 +47,7 @@ export async function createSession(db: NonNullable<Awaited<ReturnType<typeof en
   return token;
 }
 
-export async function playerFromRequest(req: Request) {
-  const token = readCookie(req, SESSION_COOKIE);
+export async function playerFromToken(token: string) {
   if (!token) return null;
   const db = await ensureTables().catch(() => null);
   if (!db) return null;
@@ -56,6 +55,9 @@ export async function playerFromRequest(req: Request) {
     FROM sessions s JOIN players p ON p.id = s.player_id
     WHERE s.token_hash = ${hashToken(token)} AND s.expires_at > now()`;
   return rows[0] ?? null;
+}
+export async function playerFromRequest(req: Request) {
+  return playerFromToken(readCookie(req, SESSION_COOKIE));
 }
 
 export async function playerResults(db: NonNullable<Awaited<ReturnType<typeof ensureTables>>>, playerId: string) {
@@ -85,10 +87,14 @@ export function makeAdminToken(): string {
   const exp = Date.now() + 12 * 60 * 60 * 1000;
   return `${exp}.${adminSign(exp)}`;
 }
-export function isAdmin(req: Request): boolean {
+export function isAdminToken(value: string): boolean {
   if (!adminConfigured()) return false;
-  const [expStr, sig] = readCookie(req, ADMIN_COOKIE).split(".");
+  const [expStr, sig] = value.split(".");
   const exp = Number(expStr);
   if (!exp || exp < Date.now() || !sig) return false;
   try { return timingSafeEqual(Buffer.from(sig), Buffer.from(adminSign(exp))); } catch { return false; }
+}
+
+export function isAdmin(req: Request): boolean {
+  return isAdminToken(readCookie(req, ADMIN_COOKIE));
 }

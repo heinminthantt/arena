@@ -1,2 +1,2 @@
-import ArenaApp from "@/components/ArenaApp";
-export default function Home() { return <ArenaApp />; }
+export const instant = false;
+import ArenaPage from "@/components/ArenaPage"; export default function Page() { return <ArenaPage />; }
