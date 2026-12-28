@@ -45,3 +45,16 @@ Admin: open Profile > Admin and enter the password from the
 settings (Production) and redeploy; without it admin login fails closed.
 Admin can create an account in one click (generated username and PIN,
 shown once) and delete an account with all its points in one click.
+
+## Shield AI (Gemini)
+
+`/ai` chat plus "Explain with AI" on quiz feedback and results, scoped to
+cyber-safety for Grade 12 students, English/Burmese. Server route
+`/api/ai` only; the key never reaches the browser. Set `GEMINI_API_KEY`
+in Vercel (Production) and redeploy. Free tier is not unlimited: quota is
+per Google project, so the route rate-limits per device/IP, caps output
+at 300 tokens, caches explanations, and falls back to the static
+explanations when AI is unavailable. Default model
+`gemini-3.5-flash-lite` for free-quota headroom; override with
+`GEMINI_MODEL` (e.g. `gemini-4-hydrogen`) and redeploy. No student
+personal data is sent; only the question and mission context.

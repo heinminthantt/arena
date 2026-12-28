@@ -5,11 +5,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { CHAPTERS, MISSIONS, UI, type L, type Lang, type Mission } from "@/lib/content";
 import { MAX_MISSION_SCORE, rankFor, runScore, starsFor } from "@/lib/scoring";
 
-type View = "home" | "journey" | "ranks" | "profile" | "play" | "presenter" | "review" | "admin" | "adminLogin" | "login" | "register";
+type View = "home" | "journey" | "ranks" | "profile" | "play" | "presenter" | "review" | "admin" | "adminLogin" | "login" | "register" | "ai";
 export interface InitialPlayer { id: string; username: string; nickname: string; classCode: string }
 const PATHS: Record<string, View> = { "/": "home", "/journey": "journey", "/ranks": "ranks", "/profile": "profile",
   "/login": "login", "/register": "register", "/review": "review", "/presenter": "presenter",
-  "/admin": "admin", "/admin/login": "adminLogin" };
+  "/admin": "admin", "/admin/login": "adminLogin", "/ai": "ai" };
 interface Result { best: number; stars: number; attempts: number }
 interface Ev { missionId: string; q: number; correct: boolean; ts: number }
 interface Run { missionId: string; phase: "learn" | "quiz" | "result"; index: number; answers: (boolean | null)[]; picked: number | null }
@@ -77,6 +77,9 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
   const [adminPw, setAdminPw] = useState(""); const [adminMsg, setAdminMsg] = useState("");
   const [accounts, setAccounts] = useState<{ id: string; username: string; nickname: string; classCode: string; points: number; missions: number }[] | null>(null);
   const [created, setCreated] = useState("");
+  const [aiMsgs, setAiMsgs] = useState<{ role: "you" | "ai"; text: string }[]>([]);
+  const [aiInput, setAiInput] = useState(""); const [aiBusy, setAiBusy] = useState(false);
+  const [explain, setExplain] = useState(""); const [explainBusy, setExplainBusy] = useState(false);
   const loaded = useRef(false);
 
   useEffect(() => {
@@ -209,11 +212,45 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
     loadAccounts();
   };
 
+  const aiFallback = lang === "en"
+    ? "Shield AI is resting right now. The missions still work, and the explanation above is the important part. Try again in a little while."
+    : "Shield AI အခု အနားယူနေတယ်။ Mission တွေက ပုံမှန်အလုပ်လုပ်တယ်၊ အပေါ်က ရှင်းပြချက်က အရေးကြီးဆုံးပဲ။ ခဏနေမှ ပြန်စမ်းပါ။";
+  const askAi = async (question: string) => {
+    const q = question.trim(); if (!q || aiBusy) return;
+    setAiMsgs(prev => [...prev, { role: "you", text: q }]); setAiInput(""); setAiBusy(true);
+    try {
+      const r = await fetch("/api/ai", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: "chat", question: q, lang }) });
+      const d = await r.json().catch(() => ({}));
+      setAiMsgs(prev => [...prev, { role: "ai", text: d.ok && d.text ? d.text : aiFallback }]);
+    } catch { setAiMsgs(prev => [...prev, { role: "ai", text: aiFallback }]); }
+    finally { setAiBusy(false); }
+  };
+  const explainAi = async (context: string) => {
+    if (explainBusy) return;
+    setExplainBusy(true); setExplain("");
+    try {
+      const r = await fetch("/api/ai", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: "explain", question: "Explain why the correct answer is right.", context, lang }) });
+      const d = await r.json().catch(() => ({}));
+      setExplain(d.ok && d.text ? d.text : aiFallback);
+    } catch { setExplain(aiFallback); }
+    finally { setExplainBusy(false); }
+  };
+  const explainBlock = (context: string) => (
+    <div style={{ marginTop: "1rem" }}>
+      <button className="ghost" onClick={() => explainAi(context)} disabled={explainBusy}>
+        {explainBusy ? "…" : lang === "en" ? "Explain with AI" : "AI နဲ့ ရှင်းပြပါ"}
+      </button>
+      {explain ? <p className="feedback" role="status"><b>Shield AI.</b> {explain}</p> : null}
+    </div>
+  );
+
   const dock = (
     <nav className="dock" aria-label="Main">
-      {([["home", "/"], ["journey", "/journey"], ["ranks", "/ranks"], ["profile", "/profile"]] as const).map(([v, href]) => (
+      {([["home", "/"], ["journey", "/journey"], ["ai", "/ai"], ["ranks", "/ranks"], ["profile", "/profile"]] as const).map(([v, href]) => (
         <Link key={v} href={href} className={view === v || (v === "journey" && view === "play") || (v === "profile" && (view === "login" || view === "register" || view === "admin" || view === "adminLogin")) ? "on" : ""}>
-          {t(UI[v])}
+          {v === "ai" ? "Shield AI" : t(UI[v])}
         </Link>
       ))}
     </nav>
@@ -265,6 +302,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
               {rank.next ? `${(rank.next.at - points).toLocaleString()} ${t(UI.toNext)} ${rank.next[lang]}` : t(UI.maxRank)}
               {" · "}{S.synced ? t(UI.synced) : t(UI.savedDevice)}
             </p>
+            <Link className="ghost" href="/ai" style={{ marginTop: ".4rem" }}>{lang === "en" ? "Ask Shield AI about scams" : "လိမ်နည်းတွေအကြောင်း Shield AI ကို မေးပါ"}</Link>
           </div>
         </div>
         <div className="grid2">
@@ -352,6 +390,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
           {picked !== null ? (
             <>
               <p className="feedback"><b>{picked === q.answer ? `${t(UI.correct)} · +100` : t(UI.notQuite)}.</b> {t(q.why)}</p>
+              {explainBlock(`Mission: ${m.title.en}. Scenario: ${q.scenario.en}. Correct answer: ${q.options[q.answer].en}. Student picked: ${q.options[picked].en}. Static explanation: ${q.why.en}`)}
               <div className="sticky-cta">
                 <button className="cta" onClick={() => {
                   if (run.index < 2) mut(d => { if (d.run) { d.run.index += 1; d.run.picked = null; } });
@@ -383,6 +422,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
           <p className="sub">{t(UI.bestCounts)} ({best} / {MAX_MISSION_SCORE})</p>
           <p className="takeaway">{t(m.takeaway)}</p>
           <p className="tonight"><b>{t(UI.tonight)}.</b> {t(m.tonight)}</p>
+          {explainBlock(`Mission: ${m.title.en}. Takeaway: ${m.takeaway.en}. Student scored ${score.total} of ${MAX_MISSION_SCORE}.`)}
           <div className="sticky-cta" style={{ display: "grid", gap: ".8rem" }}>
             {next ? <button className="cta lime" onClick={() => startMission(next)}><span>{t(UI.nextMission)} · {t(next.title)}</span><span aria-hidden="true">→</span></button> : null}
             <button className="ghost" onClick={() => startMission(m)}>{t(UI.replay)}</button>
@@ -531,6 +571,41 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
           <button className="ghost" onClick={exportCsv}>{t(UI.exportCsv)}</button>
           <button className="ghost" onClick={() => { if (window.confirm(t(UI.resetSession) + "?")) mut(d => { d.results = {}; d.events = []; d.run = null; }); }}>{t(UI.resetSession)}</button>
         </div>
+      </div>
+    );
+  }
+
+  if (view === "ai") {
+    const suggestions = lang === "en"
+      ? ["Someone asked for my KPay OTP. What do I do?", "How do I spot a fake online shop?", "A voice message sounds like my friend asking for money. Is it real?", "How do I make a strong password I can remember?"]
+      : ["KPay OTP တောင်းလာတယ်။ ဘာလုပ်ရမလဲ?", "Online shop အတုကို ဘယ်လိုသိနိုင်လဲ?", "သူငယ်ချင်းအသံနဲ့ ပိုက်ဆံတောင်းတဲ့ voice message လာတယ်။ အစစ်လား?", "မှတ်မိလွယ်တဲ့ password ခိုင်ခိုင်မာမာ ဘယ်လိုလုပ်ရမလဲ?"];
+    body = (
+      <div className="fade">
+        <h1 className="h-title">Shield AI</h1>
+        <p className="sub">{lang === "en"
+          ? "Ask about scams, OTP safety, passwords, fake shops and deepfakes. Short, simple answers."
+          : "လိမ်နည်း၊ OTP လုံခြုံရေး၊ password၊ shop အတုနဲ့ deepfake အကြောင်း မေးပါ။ အဖြေတိုတို ရှင်းရှင်းပဲ။"}</p>
+        <div style={{ display: "flex", gap: ".6rem", flexWrap: "wrap", margin: "1.2rem 0" }}>
+          {suggestions.map(q => <button key={q} className="ghost" onClick={() => askAi(q)} disabled={aiBusy}>{q}</button>)}
+        </div>
+        {aiMsgs.map((msg, i) => (
+          <div key={i} className="msg" style={msg.role === "you" ? { borderLeftColor: "var(--ink)" } : undefined}>
+            <div className="from">{msg.role === "you" ? (lang === "en" ? "You" : "သင်") : "Shield AI"}</div>
+            {msg.text}
+          </div>
+        ))}
+        {aiBusy ? <p className="sub" role="status">Shield AI…</p> : null}
+        <label className="flabel" htmlFor="aiq">{lang === "en" ? "Your question" : "သင့်မေးခွန်း"}</label>
+        <input id="aiq" className="input" value={aiInput} maxLength={500}
+          placeholder={lang === "en" ? "e.g. Is this QR code safe to scan?" : "ဥပမာ ဒီ QR code scan လုပ်လို့ လုံခြုံလား?"}
+          onChange={e => setAiInput(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter") askAi(aiInput); }} />
+        <button className="cta lime" onClick={() => askAi(aiInput)} disabled={aiBusy || !aiInput.trim()}>
+          <span>{lang === "en" ? "Ask Shield AI" : "Shield AI ကို မေးမယ်"}</span><span aria-hidden="true">→</span>
+        </button>
+        <p className="sub" style={{ marginTop: "1.2rem" }}>{lang === "en"
+          ? "Never type passwords, OTP codes, PINs or personal information here. Questions are sent to Google Gemini to generate answers, and on the free tier Google may use them to improve its products."
+          : "Password၊ OTP၊ PIN နဲ့ ကိုယ်ရေးအချက်အလက်တွေ ဒီမှာ လုံးဝ မရိုက်ပါနဲ့။ မေးခွန်းတွေကို အဖြေထုတ်ဖို့ Google Gemini ဆီ ပို့တယ်၊ free tier မှာ Google က သူ့ product တွေ တိုးတက်ဖို့ သုံးနိုင်တယ်။"}</p>
       </div>
     );
   }
