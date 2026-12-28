@@ -207,6 +207,15 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
     setCreated(`${d.account.username} / PIN ${d.password}`);
     loadAccounts();
   };
+  const adminResetPin = async (id: string, username: string) => {
+    if (!window.confirm(`Reset PIN for ${username}? The old PIN will stop working.`)) return;
+    const r = await fetch("/api/admin/accounts", { method: "PATCH", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id }) }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok) { setAdminMsg(d.error ?? "PIN reset failed."); return; }
+    setCreated(`${d.account.username} / PIN ${d.password}`);
+    setAdminMsg("");
+  };
   const adminDelete = async (id: string, username: string) => {
     if (!window.confirm(`Delete account ${username} and all its points?`)) return;
     const r = await fetch(`/api/admin/accounts?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
@@ -625,13 +634,16 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
           <>
             <p className="sub">{accounts.length} accounts. One click creates a ready account with a username and PIN to hand to a student.</p>
             <button className="cta lime" onClick={adminCreate}><span>Create account in one click</span><span aria-hidden="true">+</span></button>
-            {created ? <p className="feedback" role="status"><b>New account:</b> {created} <span className="sub">(shown once, write it down)</span></p> : null}
+            {created ? <p className="feedback" role="status"><b>Username / PIN:</b> {created} <span className="sub">(shown once, write it down. Forgotten? Reset PIN below.)</span></p> : null}
             {adminMsg ? <p className="sub" role="status">{adminMsg}</p> : null}
             <table className="board" style={{ marginTop: "1.4rem" }}>
               <thead><tr><th>Username</th><th>{t(UI.classCode)}</th><th>{t(UI.points)}</th><th></th></tr></thead>
               <tbody>{accounts.map(a => (
                 <tr key={a.id}><td><b>{a.username}</b></td><td>{a.classCode}</td><td><b>{a.points.toLocaleString()}</b></td>
-                  <td><button className="ghost danger" onClick={() => adminDelete(a.id, a.username)}>Delete</button></td></tr>
+                  <td><div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                    <button className="ghost" onClick={() => adminResetPin(a.id, a.username)}>Reset PIN</button>
+                    <button className="ghost danger" onClick={() => adminDelete(a.id, a.username)}>Delete</button>
+                  </div></td></tr>
               ))}</tbody>
             </table>
             <div style={{ display: "flex", gap: ".8rem", flexWrap: "wrap", marginTop: "1.6rem" }}>

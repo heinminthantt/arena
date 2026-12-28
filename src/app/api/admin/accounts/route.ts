@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "crypto";
+import { randomBytes, randomInt, randomUUID } from "crypto";
 import { clean, ensureTables } from "@/lib/db";
 import { cleanUsername, hashPassword, isAdmin } from "@/lib/auth";
 
@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   let username = cleanUsername(body.username);
   let password = typeof body.password === "string" && body.password.length >= 4 ? body.password : "";
   if (!username) username = `player-${randomBytes(3).toString("hex")}`;
-  if (!password) password = String(Math.floor(1000 + Math.random() * 9000));
+  if (!password) password = String(randomInt(1000, 10000));
   const nickname = clean(body.nickname, 24) || username;
   const classCode = (clean(body.classCode, 24) || "OPEN").toUpperCase();
   const existing = await db`SELECT id FROM players WHERE username = ${username}`;
@@ -49,4 +49,22 @@ export async function DELETE(req: Request) {
   const rows = await db`DELETE FROM players WHERE id = ${id} RETURNING id`;
   if (!rows.length) return Response.json({ error: "Account not found." }, { status: 404 });
   return Response.json({ ok: true, deleted: id });
+}
+
+/* PINs are stored hashed, so a forgotten PIN cannot be shown again.
+   Admin resets it here: a fresh 4-digit PIN is generated, old sessions
+   are signed out, and the new PIN is returned once to hand over. */
+export async function PATCH(req: Request) {
+  if (!isAdmin(req)) return deny();
+  const db = await ensureTables().catch(() => null);
+  if (!db) return Response.json({ error: "No database connected." }, { status: 503 });
+  const body = await req.json().catch(() => ({}));
+  const id = typeof body.id === "string" ? body.id : "";
+  if (!id) return Response.json({ error: "Missing account id." }, { status: 400 });
+  const password = String(randomInt(1000, 10000));
+  const rows = await db`UPDATE players SET password_hash = ${hashPassword(password)}
+    WHERE id = ${id} AND username IS NOT NULL RETURNING id, username`;
+  if (!rows.length) return Response.json({ error: "Account not found." }, { status: 404 });
+  await db`DELETE FROM sessions WHERE player_id = ${id}`;
+  return Response.json({ account: { id: rows[0].id, username: rows[0].username }, password });
 }
