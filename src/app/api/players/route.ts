@@ -1,14 +1,8 @@
-import { createHash, randomUUID, randomBytes } from "crypto";
-import { clean, ensureTables } from "@/lib/db";
-export async function POST(req: Request) {
-  const body = await req.json().catch(() => ({}));
-  const nickname = clean(body.nickname, 24) || "Player";
-  const classCode = (clean(body.classCode, 24) || "OPEN").toUpperCase();
-  const db = await ensureTables().catch(() => null);
-  if (!db) return Response.json({ mode: "local", nickname, classCode });
-  const id = randomUUID();
-  const token = randomBytes(24).toString("hex");
-  const hash = createHash("sha256").update(token).digest("hex");
-  await db`INSERT INTO players (id, nickname, class_code, token_hash) VALUES (${id}, ${nickname}, ${classCode}, ${hash})`;
-  return Response.json({ mode: "neon", playerId: id, token, nickname, classCode });
+/* Legacy guest-join endpoint, disabled: players cannot create
+   player records. Only the admin creates accounts in /admin, and
+   guest play stays on the device without a leaderboard record. */
+export async function POST() {
+  return Response.json(
+    { error: "Accounts are created by the admin only. Ask your teacher for your username and PIN, then log in." },
+    { status: 403 });
 }

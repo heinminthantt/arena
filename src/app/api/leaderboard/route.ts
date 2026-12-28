@@ -10,11 +10,11 @@ export async function GET(req: Request) {
         COALESCE(SUM(r.best_score),0)::int AS points, COALESCE(SUM(r.stars),0)::int AS stars,
         COUNT(r.mission_id)::int AS missions
         FROM players p LEFT JOIN mission_results r ON r.player_id = p.id
-        WHERE p.class_code = ${code} GROUP BY p.id ORDER BY points DESC LIMIT 50`
+        WHERE p.username IS NOT NULL AND p.class_code = ${code} GROUP BY p.id ORDER BY points DESC, stars DESC, p.created_at ASC LIMIT 200`
     : await db`SELECT p.id, p.username, p.nickname, p.class_code AS "classCode",
         COALESCE(SUM(r.best_score),0)::int AS points, COALESCE(SUM(r.stars),0)::int AS stars,
         COUNT(r.mission_id)::int AS missions
         FROM players p LEFT JOIN mission_results r ON r.player_id = p.id
-        GROUP BY p.id ORDER BY points DESC LIMIT 50`;
+        WHERE p.username IS NOT NULL GROUP BY p.id ORDER BY points DESC, stars DESC, p.created_at ASC LIMIT 200`;
   return Response.json({ mode: "neon", rows });
 }

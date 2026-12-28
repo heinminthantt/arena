@@ -5,10 +5,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { CHAPTERS, MISSIONS, UI, type L, type Lang, type Mission } from "@/lib/content";
 import { MAX_MISSION_SCORE, rankFor, runScore, starsFor } from "@/lib/scoring";
 
-type View = "home" | "journey" | "ranks" | "profile" | "play" | "presenter" | "review" | "admin" | "adminLogin" | "login" | "register" | "ai";
+type View = "home" | "journey" | "ranks" | "profile" | "play" | "presenter" | "review" | "admin" | "adminLogin" | "login" | "ai";
 export interface InitialPlayer { id: string; username: string; nickname: string; classCode: string }
 const PATHS: Record<string, View> = { "/": "home", "/journey": "journey", "/ranks": "ranks", "/profile": "profile",
-  "/login": "login", "/register": "register", "/review": "review", "/presenter": "presenter",
+  "/login": "login", "/review": "review", "/presenter": "presenter",
   "/admin": "admin", "/admin/login": "adminLogin", "/ai": "ai" };
 interface Result { best: number; stars: number; attempts: number }
 interface Ev { missionId: string; q: number; correct: boolean; ts: number }
@@ -71,8 +71,8 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
   const [S, setS] = useState<State | null>(null);
   const [board, setBoard] = useState<{ nickname: string; classCode: string; points: number; stars: number; missions: number }[]>([]);
   const [boardMode, setBoardMode] = useState("local");
-  const [nick, setNick] = useState(""); const [code, setCode] = useState("");
-  const [authMode, setAuthMode] = useState<"create" | "login">(view === "login" ? "login" : "create");
+  const [boardScope, setBoardScope] = useState<"all" | "class">("all");
+  const [nick, setNick] = useState("");
   const [password, setPassword] = useState(""); const [authMsg, setAuthMsg] = useState(""); const [busy, setBusy] = useState(false);
   const [adminPw, setAdminPw] = useState(""); const [adminMsg, setAdminMsg] = useState("");
   const [accounts, setAccounts] = useState<{ id: string; username: string; nickname: string; classCode: string; points: number; missions: number }[] | null>(null);
@@ -119,7 +119,9 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
 
   useEffect(() => {
     if (view !== "ranks" || !S) return;
-    const load = () => fetch(`/api/leaderboard?classCode=${encodeURIComponent(S.classCode)}`)
+    const load = () => fetch(boardScope === "class" && S.classCode
+      ? `/api/leaderboard?classCode=${encodeURIComponent(S.classCode)}`
+      : "/api/leaderboard")
       .then(r => r.json()).then(d => { setBoard(d.rows ?? []); setBoardMode(d.mode ?? "local"); })
       .catch(() => setBoardMode("local"));
     load();
@@ -128,7 +130,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
     window.addEventListener("focus", onFocus);
     return () => { clearInterval(timer); window.removeEventListener("focus", onFocus); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, S?.classCode]);
+  }, [view, S?.classCode, boardScope]);
 
   if (!S) return <main className="shell"><p className="kicker" style={{ paddingTop: "3rem" }}>CyberShield Arena</p></main>;
   const lang = S.lang;
@@ -169,9 +171,9 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
   const auth = async () => {
     setBusy(true); setAuthMsg("");
     try {
-      const r = await fetch(authMode === "create" ? "/api/auth/register" : "/api/auth/login", {
+      const r = await fetch("/api/auth/login", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ username: nick, password, nickname: nick, classCode: code }) });
+        body: JSON.stringify({ username: nick, password }) });
       const d = await r.json();
       if (!r.ok) { setAuthMsg(d.error ?? "Something went wrong. Try again."); return; }
       await applyAccount(d); setPassword(""); router.push("/profile");
@@ -182,7 +184,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
   const logout = async () => {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
     const langKeep = S.lang;
-    setS({ ...fresh(), lang: langKeep }); setNick(""); setCode(""); setPassword(""); setAuthMsg(""); router.push("/");
+    setS({ ...fresh(), lang: langKeep }); setNick(""); setPassword(""); setAuthMsg(""); router.push("/");
   };
   const adminLogin = async () => {
     setAdminMsg("");
@@ -249,7 +251,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
   const dock = (
     <nav className="dock" aria-label="Main">
       {([["home", "/"], ["journey", "/journey"], ["ai", "/ai"], ["ranks", "/ranks"], ["profile", "/profile"]] as const).map(([v, href]) => (
-        <Link key={v} href={href} className={view === v || (v === "journey" && view === "play") || (v === "profile" && (view === "login" || view === "register" || view === "admin" || view === "adminLogin")) ? "on" : ""}>
+        <Link key={v} href={href} className={view === v || (v === "journey" && view === "play") || (v === "profile" && (view === "login" || view === "admin" || view === "adminLogin")) ? "on" : ""}>
           {v === "ai" ? "Shield AI" : t(UI[v])}
         </Link>
       ))}
@@ -438,19 +440,23 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
     body = (
       <div className="fade">
         <h1 className="h-title">{t(UI.leaderboard)}</h1>
-        <p className="sub">{boardMode === "neon" ? t(UI.synced) : t(UI.savedDevice)}{S.classCode ? ` · ${S.classCode}` : ""}</p>
+        <p className="sub">{boardMode === "neon" ? t(UI.synced) : t(UI.savedDevice)}{boardScope === "class" && S.classCode ? ` · ${S.classCode}` : ""}</p>
+        <div style={{ display: "flex", gap: ".6rem", flexWrap: "wrap", margin: "0 0 1.2rem" }}>
+          <button type="button" className={boardScope === "all" ? "ghost on" : "ghost"} onClick={() => setBoardScope("all")}>{t(UI.allPlayers)}</button>
+          <button type="button" className={boardScope === "class" ? "ghost on" : "ghost"} onClick={() => setBoardScope("class")} disabled={!S.classCode}>{t(UI.myClass)}{S.classCode ? ` · ${S.classCode}` : ""}</button>
+        </div>
         <table className="board">
           <thead><tr><th>#</th><th>{t(UI.nickname)}</th><th>{t(UI.classCode)}</th><th>{t(UI.points)}</th><th>{t(UI.stars)}</th></tr></thead>
           <tbody>{rows.map((r, i) => (
             <tr key={i}><td>{i + 1}</td><td><b>{r.nickname}</b></td><td>{r.classCode}</td><td><b>{r.points.toLocaleString()}</b></td><td>{r.stars}</td></tr>
           ))}</tbody>
         </table>
-        {!S.playerId ? <div style={{ marginTop: "1.6rem" }}><Link className="cta" href="/register"><span>{t(UI.joinTitle)}</span><span aria-hidden="true">→</span></Link></div> : null}
+        {!S.playerId ? <div style={{ marginTop: "1.6rem" }}><Link className="cta" href="/login"><span>{t(UI.joinTitle)}</span><span aria-hidden="true">→</span></Link></div> : null}
       </div>
     );
   }
 
-  if (view === "profile" || view === "login" || view === "register") {
+  if (view === "profile" || view === "login") {
     body = (
       <div className="fade">
         <h1 className="h-title">{t(UI.profile)}</h1>
@@ -481,8 +487,8 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
               : lang === "en" ? "Your account" : "သင့် account"}
           </h2>
           <p className="sub">{lang === "en"
-            ? "Username and a simple password or PIN. Log in on any device and your points and leaderboard follow you. Guest play still works without an account."
-            : "Username နဲ့ password/PIN အလွယ်လေးပဲ။ ဘယ်စက်မှာမဆို ဝင်ရင် points နဲ့ leaderboard က လိုက်လာမယ်။ Account မရှိဘဲ guest အဖြစ်လည်း ကစားလို့ရတယ်။"}</p>
+            ? "Accounts are created by the admin only. Log in with the username and PIN your teacher gave you, and your points and leaderboard follow you on every device. Guest play still works without an account."
+            : "Account ကို admin ပဲ ဖွင့်ပေးတယ်။ ဆရာပေးတဲ့ username နဲ့ PIN နဲ့ ဝင်ပါ။ Points နဲ့ leaderboard က စက်တိုင်းမှာ လိုက်လာမယ်။ Account မရှိဘဲ guest အဖြစ်လည်း ကစားလို့ရတယ်။"}</p>
           {S.username ? (
             <>
               <p className="sub">{S.classCode} · {points.toLocaleString()} {t(UI.points)} · {t(UI.synced)}</p>
@@ -490,20 +496,12 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
             </>
           ) : (
             <>
-              <div style={{ display: "flex", gap: ".6rem", marginBottom: "1rem", flexWrap: "wrap" }}>
-                <button className={authMode === "create" ? "ghost on" : "ghost"} onClick={() => { setAuthMode("create"); if (view === "login") router.push("/register"); }}>{lang === "en" ? "Create account" : "Account ဖွင့်မယ်"}</button>
-                <button className={authMode === "login" ? "ghost on" : "ghost"} onClick={() => { setAuthMode("login"); if (view === "register") router.push("/login"); }}>{lang === "en" ? "Log in" : "ဝင်မယ်"}</button>
-              </div>
-              <label className="flabel" htmlFor="nick">{lang === "en" ? "Username" : "Username"}</label>
-              <input id="nick" className="input" value={nick} placeholder="e.g. shieldstar" autoComplete="username" onChange={e => setNick(e.target.value)} maxLength={24} />
+              <label className="flabel" htmlFor="nick">Username</label>
+              <input id="nick" className="input" value={nick} placeholder="e.g. player-a1b2c3" autoComplete="username" onChange={e => setNick(e.target.value)} maxLength={24} />
               <label className="flabel" htmlFor="pw">{lang === "en" ? "Password or PIN" : "Password / PIN"}</label>
-              <input id="pw" className="input" type="password" value={password} placeholder="e.g. 1234" autoComplete={authMode === "create" ? "new-password" : "current-password"} onChange={e => setPassword(e.target.value)} maxLength={64} />
-              {authMode === "create" ? <>
-                <label className="flabel" htmlFor="code">{t(UI.classCode)}</label>
-                <input id="code" className="input" value={code} placeholder={S.classCode || "e.g. UCSMG-2026"} onChange={e => setCode(e.target.value)} maxLength={24} />
-              </> : null}
+              <input id="pw" className="input" type="password" value={password} placeholder="e.g. 1234" autoComplete="current-password" onChange={e => setPassword(e.target.value)} maxLength={64} />
               <button className="cta" onClick={auth} disabled={busy || !nick.trim() || !password}>
-                <span>{busy ? "…" : authMode === "create" ? (lang === "en" ? "Create account and play" : "Account ဖွင့်ပြီး ကစားမယ်") : (lang === "en" ? "Log in" : "ဝင်မယ်")}</span><span aria-hidden="true">→</span>
+                <span>{busy ? "…" : lang === "en" ? "Log in" : "ဝင်မယ်"}</span><span aria-hidden="true">→</span>
               </button>
             </>
           )}
