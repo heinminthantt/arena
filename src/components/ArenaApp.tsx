@@ -13,7 +13,27 @@ const PATHS: Record<string, View> = { "/": "home", "/journey": "journey", "/rank
   "/admin": "admin", "/admin/login": "adminLogin", "/ai": "ai" };
 interface Result { best: number; stars: number; attempts: number }
 interface Ev { missionId: string; q: number; correct: boolean; ts: number }
-interface Run { missionId: string; phase: "learn" | "quiz" | "result"; index: number; answers: (boolean | null)[]; picked: number | null }
+interface Run { missionId: string; phase: "learn" | "quiz" | "result"; index: number; answers: (boolean | null)[]; picked: number | null; orders?: number[][] }
+
+/* Random choice order for every attempt. Correct answers are spread
+   across top, middle and bottom in a shuffled order, never always
+   the middle, and the two wrong choices are shuffled too. The order
+   is stored in the run, so refresh and language switch keep it. */
+const shuffled = <T,>(items: T[]): T[] => {
+  const a = [...items];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+};
+const makeOrders = (m: Mission): number[][] => {
+  const positions = shuffled([0, 1, 2]);
+  return m.quiz.map((q, qi) => {
+    const wrong = shuffled(q.options.map((_, i) => i).filter(i => i !== q.answer));
+    const order: number[] = [];
+    for (let slot = 0; slot < q.options.length; slot++)
+      order.push(slot === positions[qi % positions.length] ? q.answer : wrong.shift() as number);
+    return order;
+  });
+};
 interface State {
   lang: Lang; nickname: string; username: string; classCode: string; playerId: string; token: string;
   shield: string; results: Record<string, Result>; events: Ev[]; run: Run | null; synced: boolean;
@@ -87,9 +107,16 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
     if (initialPlayer) { initial.playerId = initialPlayer.id; initial.username = initialPlayer.username;
       initial.nickname = initialPlayer.nickname; initial.classCode = initialPlayer.classCode; initial.shield = cleanShield(initialPlayer.shield); initial.synced = true; }
     if (routeMissionId && MISSIONS.some(m => m.id === routeMissionId)) {
+      const routeMission = MISSIONS.find(m => m.id === routeMissionId) as Mission;
       if (!initial.run || initial.run.missionId !== routeMissionId)
-        initial.run = { missionId: routeMissionId, phase: routePhase, index: 0, answers: [null, null, null], picked: null };
-      else if (initial.run.phase !== routePhase && routePhase !== "result") initial.run.phase = routePhase;
+        initial.run = { missionId: routeMissionId, phase: routePhase, index: 0, answers: [null, null, null], picked: null, orders: makeOrders(routeMission) };
+      else {
+        if (initial.run.phase !== routePhase && routePhase !== "result") initial.run.phase = routePhase;
+        if (!initial.run.orders)
+          initial.run.orders = initial.run.picked === null && initial.run.answers.every(a => a === null)
+            ? makeOrders(routeMission)
+            : routeMission.quiz.map(q => q.options.map((_, i) => i));
+      }
     }
     loaded.current = true;
     setS(initial); // eslint-disable-line react-hooks/set-state-in-effect -- hydrating from localStorage once
@@ -138,7 +165,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
   const missionById = (id: string) => MISSIONS.find(m => m.id === id) ?? MISSIONS[0];
 
   const startMission = (m: Mission) => {
-    mut(d => { d.run = { missionId: m.id, phase: "learn", index: 0, answers: [null, null, null], picked: null }; });
+    mut(d => { d.run = { missionId: m.id, phase: "learn", index: 0, answers: [null, null, null], picked: null, orders: makeOrders(m) }; });
     router.push(`/mission/${m.id}`);
   };
 
@@ -287,7 +314,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
     const r = S.results[m.id];
     const ch = CHAPTERS[m.chapter - 1];
     return (
-      <Link key={m.id} className="row" href={`/mission/${m.id}`} onClick={() => mut(d => { d.run = { missionId: m.id, phase: "learn", index: 0, answers: [null, null, null], picked: null }; })}>
+      <Link key={m.id} className="row" href={`/mission/${m.id}`} onClick={() => mut(d => { d.run = { missionId: m.id, phase: "learn", index: 0, answers: [null, null, null], picked: null, orders: makeOrders(m) }; })}>
         <span className="num">{String(i + 1).padStart(2, "0")}</span>
         <span className="chip" style={{ background: ch.color }} />
         <span style={{ minWidth: 0 }}><b>{t(m.title)}</b><small>{r ? `${t(UI.complete)} · ${r.best} pts` : t(m.sub)}</small></span>
@@ -395,7 +422,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
         <div className="fade" key={`q${run.index}`}>
           {head}
           <h1 className="q">{t(q.scenario)}</h1>
-          {q.options.map((o, i) => {
+          {(run.orders?.[run.index] ?? q.options.map((_, i) => i)).map(i => { const o = q.options[i];
             const cls = picked === null ? "opt" : i === q.answer ? "opt sel" : i === picked ? "opt wrong" : "opt";
             return (
               <button key={i} className={cls} disabled={picked !== null}

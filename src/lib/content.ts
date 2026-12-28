@@ -365,7 +365,7 @@ export const UI = {
   allPlayers: l("All players", "ကစားသူအားလုံး"), myClass: l("My class", "ကိုယ့်အတန်း"),
   joinSub: l("Nickname and class code only. No real name, no password.", "Nickname နဲ့ class code ပဲ။ နာမည်အစစ်၊ password မလိုပါ။"),
   nickname: l("Nickname", "Nickname"), classCode: l("Class code", "Class code"), join: l("Join", "ဝင်ပါ"),
-  shield: l("Your shield", "သင့် ဒိုင်း"), shieldSub: l("Points unlock new shield colours.", "Points များလာရင် ဒိုင်း အရောင်သစ် ပွင့်မယ်။"),
+  shield: l("Your shield", "သင့် ဒိုင်း"), shieldSub: l("Points unlock new shield colours. Tap a colour to change your shield.", "Points များလာရင် ဒိုင်း အရောင်သစ် ပွင့်မယ်။ အရောင်ကို နှိပ်ပြီး ဒိုင်း ပြောင်းပါ။"),
   language: l("Language", "ဘာသာစကား"), reset: l("Reset progress", "Progress ပြန်စပါ"),
   presenter: l("Presenter", "Presenter"), mostMissed: l("Most-missed questions", "အမှားအများဆုံး မေးခွန်းများ"),
   mistakes: l("Mistake review", "အမှား ပြန်ကြည့်ရန်"), reviewSub: l("Tells you missed. Read, then retry.", "လွတ်သွားတဲ့ လက္ခဏာတွေ။ ဖတ်ပြီး ပြန်စမ်းပါ။"),
