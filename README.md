@@ -32,3 +32,16 @@ Responsive from 360px phones to 3840px 4K and large touch displays:
 fluid type, stepped container widths, 72px+ targets at fair sizes.
 
 Screenshots from verification are in `previews/`.
+
+## Accounts and admin
+
+Students create an account with a username plus a simple password or PIN
+(no email), log in and out from Profile, and their points and leaderboard
+sync through Neon on every device. Guest play still works without an
+account; local progress merges into the account on login (best score wins).
+
+Admin: open Profile > Admin and enter the password from the
+`ARENA_ADMIN_PASSWORD` environment variable. Set it in Vercel project
+settings (Production) and redeploy; without it admin login fails closed.
+Admin can create an account in one click (generated username and PIN,
+shown once) and delete an account with all its points in one click.

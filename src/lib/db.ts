@@ -20,6 +20,12 @@ export async function ensureTables() {
         best_score INT NOT NULL, stars INT NOT NULL, attempts INT NOT NULL DEFAULT 1,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         PRIMARY KEY (player_id, mission_id))`;
+      await db`ALTER TABLE players ADD COLUMN IF NOT EXISTS username TEXT`;
+      await db`ALTER TABLE players ADD COLUMN IF NOT EXISTS password_hash TEXT`;
+      await db`CREATE UNIQUE INDEX IF NOT EXISTS players_username_idx ON players (username) WHERE username IS NOT NULL`;
+      await db`CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY, player_id TEXT NOT NULL REFERENCES players(id),
+        expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`;
       await db`CREATE TABLE IF NOT EXISTS answer_events (
         id BIGSERIAL PRIMARY KEY, player_id TEXT, mission_id TEXT NOT NULL,
         question_index INT NOT NULL, correct BOOLEAN NOT NULL,

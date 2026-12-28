@@ -231,3 +231,6 @@ html, body { overflow-x: clip; }
 .opt { background: rgba(255,253,248,.62); }
 .opt.sel { background: #fff; }
 .langbtn { backdrop-filter: blur(24px) saturate(180%); -webkit-backdrop-filter: blur(24px) saturate(180%); }
+.ghost.on { background: var(--ink); color: var(--cream); border-color: var(--ink); }
+.ghost.danger { color: #b03a2e; border-color: rgba(176,58,46,.4); min-height: 2.75rem; padding: .45rem .9rem; }
+table.board td { overflow-wrap: anywhere; }

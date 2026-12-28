@@ -3,12 +3,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CHAPTERS, MISSIONS, UI, type L, type Lang, type Mission } from "@/lib/content";
 import { MAX_MISSION_SCORE, rankFor, runScore, starsFor } from "@/lib/scoring";
 
-type View = "home" | "journey" | "ranks" | "profile" | "play" | "presenter" | "review";
+type View = "home" | "journey" | "ranks" | "profile" | "play" | "presenter" | "review" | "admin";
 interface Result { best: number; stars: number; attempts: number }
 interface Ev { missionId: string; q: number; correct: boolean; ts: number }
 interface Run { missionId: string; phase: "learn" | "quiz" | "result"; index: number; answers: (boolean | null)[]; picked: number | null }
 interface State {
-  lang: Lang; nickname: string; classCode: string; playerId: string; token: string;
+  lang: Lang; nickname: string; username: string; classCode: string; playerId: string; token: string;
   shield: string; results: Record<string, Result>; events: Ev[]; run: Run | null; synced: boolean;
 }
 const KEY = "cybershield-arena-v2";
@@ -16,7 +16,7 @@ const SHIELDS = [
   { color: "#141310", at: 0 }, { color: "#7fb98e", at: 500 }, { color: "#7aa7c7", at: 1500 },
   { color: "#d48bb0", at: 3000 }, { color: "#c6f135", at: 4500 },
 ];
-const fresh = (): State => ({ lang: "en", nickname: "", classCode: "", playerId: "", token: "", shield: "#141310", results: {}, events: [], run: null, synced: false });
+const fresh = (): State => ({ lang: "en", nickname: "", username: "", classCode: "", playerId: "", token: "", shield: "#141310", results: {}, events: [], run: null, synced: false });
 
 function Shield({ color, size = 54 }: { color: string; size?: number }) {
   return (
@@ -60,6 +60,11 @@ export default function ArenaApp() {
   const [board, setBoard] = useState<{ nickname: string; classCode: string; points: number; stars: number; missions: number }[]>([]);
   const [boardMode, setBoardMode] = useState("local");
   const [nick, setNick] = useState(""); const [code, setCode] = useState("");
+  const [authMode, setAuthMode] = useState<"create" | "login">("create");
+  const [password, setPassword] = useState(""); const [authMsg, setAuthMsg] = useState(""); const [busy, setBusy] = useState(false);
+  const [adminPw, setAdminPw] = useState(""); const [adminMsg, setAdminMsg] = useState("");
+  const [accounts, setAccounts] = useState<{ id: string; username: string; nickname: string; classCode: string; points: number; missions: number }[] | null>(null);
+  const [created, setCreated] = useState("");
   const loaded = useRef(false);
 
   useEffect(() => {
@@ -68,6 +73,13 @@ export default function ArenaApp() {
     loaded.current = true;
     setS(initial); // eslint-disable-line react-hooks/set-state-in-effect -- hydrating from localStorage once
     if (initial.run) setView("play");
+    fetch("/api/auth/me").then(r => r.json()).then(async d => {
+      if (!d.player) return;
+      const sync = await fetch("/api/sync", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ results: initial.results }) }).then(r => r.json()).catch(() => null);
+      setS(prev => prev ? { ...prev, playerId: d.player.id, username: d.player.username ?? "", nickname: d.player.nickname,
+        classCode: d.player.classCode, synced: true, results: sync?.results ?? d.results ?? prev.results } : prev);
+    }).catch(() => {});
   }, []);
   useEffect(() => { if (S && loaded.current) { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* full */ } } }, [S]);
   useEffect(() => { window.scrollTo(0, 0); }, [view]);
@@ -78,10 +90,16 @@ export default function ArenaApp() {
 
   useEffect(() => {
     if (view !== "ranks" || !S) return;
-    fetch(`/api/leaderboard?classCode=${encodeURIComponent(S.classCode)}`)
+    const load = () => fetch(`/api/leaderboard?classCode=${encodeURIComponent(S.classCode)}`)
       .then(r => r.json()).then(d => { setBoard(d.rows ?? []); setBoardMode(d.mode ?? "local"); })
       .catch(() => setBoardMode("local"));
-  }, [view, S]);
+    load();
+    const timer = setInterval(load, 15000);
+    const onFocus = () => load();
+    window.addEventListener("focus", onFocus);
+    return () => { clearInterval(timer); window.removeEventListener("focus", onFocus); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, S?.classCode]);
 
   if (!S) return <main className="shell"><p className="kicker" style={{ paddingTop: "3rem" }}>CyberShield Arena</p></main>;
   const lang = S.lang;
@@ -105,7 +123,7 @@ export default function ArenaApp() {
       answers.forEach((c, i) => d.events.push({ missionId: m.id, q: i, correct: c, ts: Date.now() }));
       if (d.events.length > 600) d.events = d.events.slice(-600);
     });
-    if (S.playerId && S.token) {
+    if (S.playerId) {
       fetch("/api/results", { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ playerId: S.playerId, token: S.token, missionId: m.id, score: score.total, answers }) })
         .then(r => r.json()).then(d => { if (d.mode === "neon") mut(s => { s.synced = true; }); }).catch(() => {});
@@ -113,14 +131,56 @@ export default function ArenaApp() {
     return score;
   };
 
-  const join = async () => {
-    const nickname = nick.trim() || S.nickname || "Player";
-    const classCode = (code.trim() || S.classCode || "OPEN").toUpperCase();
+  const applyAccount = async (d: { playerId: string; username: string; nickname: string; classCode: string; results?: Record<string, Result> }) => {
+    const sync = await fetch("/api/sync", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ results: S.results }) }).then(r => r.json()).catch(() => null);
+    mut(s => { s.playerId = d.playerId; s.username = d.username; s.nickname = d.nickname; s.classCode = d.classCode;
+      s.token = ""; s.synced = true; if (sync?.results) s.results = sync.results; else if (d.results) s.results = d.results; });
+  };
+  const auth = async () => {
+    setBusy(true); setAuthMsg("");
     try {
-      const r = await fetch("/api/players", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ nickname, classCode }) });
+      const r = await fetch(authMode === "create" ? "/api/auth/register" : "/api/auth/login", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ username: nick, password, nickname: nick, classCode: code }) });
       const d = await r.json();
-      mut(s => { s.nickname = nickname; s.classCode = classCode; if (d.playerId) { s.playerId = d.playerId; s.token = d.token; s.synced = true; } });
-    } catch { mut(s => { s.nickname = nickname; s.classCode = classCode; }); }
+      if (!r.ok) { setAuthMsg(d.error ?? "Something went wrong. Try again."); return; }
+      await applyAccount(d); setPassword("");
+      setAuthMsg(lang === "en" ? `Logged in as ${d.username}. Your points now sync on every device.` : `${d.username} အဖြစ် ဝင်ပြီးပြီ။ Points တွေ စက်တိုင်းမှာ sync ဖြစ်မယ်။`);
+    } catch { setAuthMsg(lang === "en" ? "No connection. Guest play still works." : "Connection မရှိပါ။ Guest အဖြစ် ကစားလို့ရပါတယ်။"); }
+    finally { setBusy(false); }
+  };
+  const logout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    const langKeep = S.lang;
+    setS({ ...fresh(), lang: langKeep }); setNick(""); setCode(""); setPassword(""); setAuthMsg(""); setView("home");
+  };
+  const adminLogin = async () => {
+    setAdminMsg("");
+    const r = await fetch("/api/admin/login", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ password: adminPw }) }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok) { setAdminMsg(d.error ?? "Admin login failed."); return; }
+    setAdminPw(""); loadAccounts();
+  };
+  const loadAccounts = async () => {
+    const r = await fetch("/api/admin/accounts").catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok) { setAdminMsg(d.error ?? "Could not load accounts."); setAccounts(null); return; }
+    setAccounts(d.accounts ?? []);
+  };
+  const adminCreate = async () => {
+    const r = await fetch("/api/admin/accounts", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok) { setAdminMsg(d.error ?? "Create failed."); return; }
+    setCreated(`${d.account.username} / PIN ${d.password}`);
+    loadAccounts();
+  };
+  const adminDelete = async (id: string, username: string) => {
+    if (!window.confirm(`Delete account ${username} and all its points?`)) return;
+    const r = await fetch(`/api/admin/accounts?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
+    if (!r?.ok) { setAdminMsg("Delete failed."); return; }
+    loadAccounts();
   };
 
   const dock = (
@@ -348,18 +408,43 @@ export default function ArenaApp() {
           </div>
         </div>
         <div className="card">
-          <h2 style={{ margin: "0 0 .4rem", fontSize: "1.15rem" }}>{t(UI.joinTitle)}</h2>
-          <p className="sub">{t(UI.joinSub)}</p>
-          <label className="flabel" htmlFor="nick">{t(UI.nickname)}</label>
-          <input id="nick" className="input" value={nick} placeholder={S.nickname || "e.g. ShieldStar"} onChange={e => setNick(e.target.value)} maxLength={24} />
-          <label className="flabel" htmlFor="code">{t(UI.classCode)}</label>
-          <input id="code" className="input" value={code} placeholder={S.classCode || "e.g. UCSMG-2026"} onChange={e => setCode(e.target.value)} maxLength={24} />
-          <button className="cta" onClick={join}><span>{t(UI.join)}</span><span aria-hidden="true">→</span></button>
-          <p className="sub" style={{ marginTop: "1rem" }}>{S.synced ? t(UI.synced) : t(UI.savedDevice)}</p>
+          <h2 style={{ margin: "0 0 .4rem", fontSize: "1.15rem" }}>
+            {S.username ? (lang === "en" ? `Logged in as ${S.username}` : `${S.username} အဖြစ် ဝင်ထားတယ်`)
+              : lang === "en" ? "Your account" : "သင့် account"}
+          </h2>
+          <p className="sub">{lang === "en"
+            ? "Username and a simple password or PIN. Log in on any device and your points and leaderboard follow you. Guest play still works without an account."
+            : "Username နဲ့ password/PIN အလွယ်လေးပဲ။ ဘယ်စက်မှာမဆို ဝင်ရင် points နဲ့ leaderboard က လိုက်လာမယ်။ Account မရှိဘဲ guest အဖြစ်လည်း ကစားလို့ရတယ်။"}</p>
+          {S.username ? (
+            <>
+              <p className="sub">{S.classCode} · {points.toLocaleString()} {t(UI.points)} · {t(UI.synced)}</p>
+              <button className="cta" onClick={logout}><span>{lang === "en" ? "Log out" : "ထွက်မယ်"}</span><span aria-hidden="true">→</span></button>
+            </>
+          ) : (
+            <>
+              <div style={{ display: "flex", gap: ".6rem", marginBottom: "1rem", flexWrap: "wrap" }}>
+                <button className={authMode === "create" ? "ghost on" : "ghost"} onClick={() => setAuthMode("create")}>{lang === "en" ? "Create account" : "Account ဖွင့်မယ်"}</button>
+                <button className={authMode === "login" ? "ghost on" : "ghost"} onClick={() => setAuthMode("login")}>{lang === "en" ? "Log in" : "ဝင်မယ်"}</button>
+              </div>
+              <label className="flabel" htmlFor="nick">{lang === "en" ? "Username" : "Username"}</label>
+              <input id="nick" className="input" value={nick} placeholder="e.g. shieldstar" autoComplete="username" onChange={e => setNick(e.target.value)} maxLength={24} />
+              <label className="flabel" htmlFor="pw">{lang === "en" ? "Password or PIN" : "Password / PIN"}</label>
+              <input id="pw" className="input" type="password" value={password} placeholder="e.g. 1234" autoComplete={authMode === "create" ? "new-password" : "current-password"} onChange={e => setPassword(e.target.value)} maxLength={64} />
+              {authMode === "create" ? <>
+                <label className="flabel" htmlFor="code">{t(UI.classCode)}</label>
+                <input id="code" className="input" value={code} placeholder={S.classCode || "e.g. UCSMG-2026"} onChange={e => setCode(e.target.value)} maxLength={24} />
+              </> : null}
+              <button className="cta" onClick={auth} disabled={busy || !nick.trim() || !password}>
+                <span>{busy ? "…" : authMode === "create" ? (lang === "en" ? "Create account and play" : "Account ဖွင့်ပြီး ကစားမယ်") : (lang === "en" ? "Log in" : "ဝင်မယ်")}</span><span aria-hidden="true">→</span>
+              </button>
+            </>
+          )}
+          {authMsg ? <p className="sub" style={{ marginTop: "1rem" }} role="status">{authMsg}</p> : null}
         </div>
         <div style={{ display: "flex", gap: ".8rem", flexWrap: "wrap" }}>
           <button className="ghost" onClick={() => setView("review")}>{t(UI.mistakes)}</button>
           <button className="ghost" onClick={() => setView("presenter")}>{t(UI.presenter)}</button>
+          <button className="ghost" onClick={() => { setView("admin"); loadAccounts(); }}>Admin</button>
           <button className="ghost" onClick={() => { if (window.confirm(t(UI.reset) + "?")) { const langKeep = S.lang; setS({ ...fresh(), lang: langKeep }); setView("home"); } }}>{t(UI.reset)}</button>
         </div>
       </div>
@@ -418,6 +503,42 @@ export default function ArenaApp() {
           <button className="ghost" onClick={exportCsv}>{t(UI.exportCsv)}</button>
           <button className="ghost" onClick={() => { if (window.confirm(t(UI.resetSession) + "?")) mut(d => { d.results = {}; d.events = []; d.run = null; }); }}>{t(UI.resetSession)}</button>
         </div>
+      </div>
+    );
+  }
+
+  if (view === "admin") {
+    body = (
+      <div className="fade">
+        <h1 className="h-title">Admin</h1>
+        {accounts === null ? (
+          <div className="card">
+            <p className="sub">Admin password only. Accounts, points and the leaderboard live in the online database.</p>
+            <label className="flabel" htmlFor="adminpw">Admin password</label>
+            <input id="adminpw" className="input" type="password" value={adminPw} autoComplete="current-password"
+              onChange={e => setAdminPw(e.target.value)} onKeyDown={e => { if (e.key === "Enter") adminLogin(); }} />
+            <button className="cta" onClick={adminLogin} disabled={!adminPw}><span>Log in as admin</span><span aria-hidden="true">→</span></button>
+            {adminMsg ? <p className="sub" style={{ marginTop: "1rem" }} role="status">{adminMsg}</p> : null}
+          </div>
+        ) : (
+          <>
+            <p className="sub">{accounts.length} accounts. One click creates a ready account with a username and PIN to hand to a student.</p>
+            <button className="cta lime" onClick={adminCreate}><span>Create account in one click</span><span aria-hidden="true">+</span></button>
+            {created ? <p className="feedback" role="status"><b>New account:</b> {created} <span className="sub">(shown once, write it down)</span></p> : null}
+            {adminMsg ? <p className="sub" role="status">{adminMsg}</p> : null}
+            <table className="board" style={{ marginTop: "1.4rem" }}>
+              <thead><tr><th>Username</th><th>{t(UI.classCode)}</th><th>{t(UI.points)}</th><th></th></tr></thead>
+              <tbody>{accounts.map(a => (
+                <tr key={a.id}><td><b>{a.username}</b></td><td>{a.classCode}</td><td><b>{a.points.toLocaleString()}</b></td>
+                  <td><button className="ghost danger" onClick={() => adminDelete(a.id, a.username)}>Delete</button></td></tr>
+              ))}</tbody>
+            </table>
+            <div style={{ display: "flex", gap: ".8rem", flexWrap: "wrap", marginTop: "1.6rem" }}>
+              <button className="ghost" onClick={loadAccounts}>Refresh</button>
+              <button className="ghost" onClick={async () => { await fetch("/api/admin/login", { method: "DELETE" }).catch(() => {}); setAccounts(null); setCreated(""); }}>Admin log out</button>
+            </div>
+          </>
+        )}
       </div>
     );
   }
