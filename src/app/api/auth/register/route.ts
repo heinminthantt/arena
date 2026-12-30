@@ -16,7 +16,10 @@ function limited(req: Request): boolean {
 
 export async function POST(req: Request) {
   if (limited(req)) return Response.json({ error: "Too many accounts from this network. Try again later." }, { status: 429 });
-  const body = await req.json().catch(() => ({}));
+  const isForm = (req.headers.get("content-type") ?? "").includes("form");
+  const body: Record<string, unknown> = isForm
+    ? Object.fromEntries(await req.formData().catch(() => new FormData()))
+    : await req.json().catch(() => ({}));
   const name = clean(body.name ?? body.username, 24);
   let username = cleanUsername(body.name ?? body.username);
   const password = typeof body.password === "string" ? body.password : "";
@@ -39,6 +42,8 @@ export async function POST(req: Request) {
     return Response.json({ error: "That username is taken. Try another one." }, { status: 409 });
   }
   const token = await createSession(db, id);
+  if (isForm) return new Response(null, { status: 303,
+    headers: { location: "/profile", "set-cookie": sessionCookie(token) } });
   return Response.json(
     { mode: "neon", playerId: id, username, nickname, classCode, shield: "#141310", results: {} },
     { headers: { "set-cookie": sessionCookie(token) } });

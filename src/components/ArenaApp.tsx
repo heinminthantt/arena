@@ -223,7 +223,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
         body: JSON.stringify({ name: nick, username: nick, password }) });
       const d = await r.json();
       if (!r.ok) { setAuthMsg(d.error ?? "Something went wrong. Try again."); return; }
-      await applyAccount(d); setPassword(""); router.push("/profile");
+      await applyAccount(d); setPassword(""); router.push("/profile"); router.refresh();
       setAuthMsg(lang === "en"
         ? (authMode === "register" ? `Account created. You are logged in as ${d.username}.` : `Logged in as ${d.username}. Your points now sync on every device.`)
         : (authMode === "register" ? `Account ဖွင့်ပြီးပြီ။ ${d.username} အနေနဲ့ login ဝင်ထားတယ်။` : `${d.username} အနေနဲ့ login ဝင်ပြီးပြီ။ Points တွေက စက်တိုင်းမှာ sync ဖြစ်နေမယ်။`));
@@ -563,13 +563,16 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
             </>
           ) : (
             <>
+              <form method="post" action={authMode === "register" ? "/api/auth/register" : "/api/auth/login"}
+                onSubmit={e => { e.preventDefault(); void auth(); }}>
               <label className="flabel" htmlFor="nick">{lang === "en" ? "Your name" : "ကိုယ့်နာမည်"}</label>
-              <input id="nick" className="input" value={nick} placeholder={lang === "en" ? "e.g. Aung" : "ဥပမာ အောင်"} autoComplete="username" onChange={e => setNick(e.target.value)} maxLength={24} />
+              <input id="nick" name="name" className="input" value={nick} placeholder={lang === "en" ? "e.g. Aung" : "ဥပမာ အောင်"} autoComplete="username" onChange={e => setNick(e.target.value)} maxLength={24} />
               <label className="flabel" htmlFor="pw">PIN</label>
-              <input id="pw" className="input" type="password" inputMode="numeric" value={password} placeholder="e.g. 1234" autoComplete={authMode === "register" ? "new-password" : "current-password"} onChange={e => setPassword(e.target.value)} maxLength={64} />
-              <button className="cta" onClick={auth} disabled={busy || !nick.trim() || !password}>
+              <input id="pw" name="password" className="input" type="password" inputMode="numeric" value={password} placeholder="e.g. 1234" autoComplete={authMode === "register" ? "new-password" : "current-password"} onChange={e => setPassword(e.target.value)} maxLength={64} />
+              <button type="submit" className="cta" disabled={busy}>
                 <span>{busy ? "…" : authMode === "register" ? (lang === "en" ? "Create account" : "Account ဖွင့်မယ်") : (lang === "en" ? "Log in" : "Login ဝင်")}</span><span aria-hidden="true">→</span>
               </button>
+              </form>
               <button type="button" className="ghost" style={{ marginTop: ".8rem" }} onClick={() => setAuthMode(authMode === "register" ? "login" : "register")}>
                 {authMode === "register"
                   ? (lang === "en" ? "Already have an account? Log in" : "Account ရှိပြီးသားလား? Login ဝင်")
