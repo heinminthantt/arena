@@ -258,3 +258,6 @@ a.cta, a.ghost, a.row, .dock a { text-decoration: none; }
 @media (min-width: 2560px) { .shell { max-width: 86rem; } }
 @media (min-width: 3440px) { .shell { max-width: 94rem; } }
 @media (min-width: 3840px) { .shell { max-width: 100rem; } }
+
+/* Touch panels: no tap delay, no double-tap zoom swallowing taps */
+button, a, input, .row, .opt, .cta, .ghost, .dock a { touch-action: manipulation; -webkit-tap-highlight-color: rgba(198,241,53,.35); }

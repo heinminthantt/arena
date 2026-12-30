@@ -314,11 +314,12 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
   const topbar = (
     <header className="topbar">
       <span className="wordmark">CyberShield</span>
-      <button className="langbtn" onClick={() => { const next = lang === "en" ? "my" : "en";
-        document.cookie = `arena_lang=${next}; Path=/; SameSite=Lax; Max-Age=${60 * 60 * 24 * 365}`;
-        mut(d => { d.lang = next; }); }} aria-label="Switch language">
+      <a className="langbtn" href={`/api/lang?lang=${lang === "en" ? "my" : "en"}&next=${encodeURIComponent(pathname)}`}
+        onClick={e => { e.preventDefault(); const next = lang === "en" ? "my" : "en";
+          document.cookie = `arena_lang=${next}; Path=/; SameSite=Lax; Max-Age=${60 * 60 * 24 * 365}`;
+          mut(d => { d.lang = next; }); }} aria-label="Switch language">
         {lang === "en" ? "EN · မြန်မာ" : "မြန်မာ · EN"}
-      </button>
+      </a>
     </header>
   );
   const stars = (n: number) => "★".repeat(n) + "☆".repeat(3 - n);
@@ -351,9 +352,10 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
               <div className="stat"><b>{rank.rank[lang]}</b><span>{t(UI.rank)}</span></div>
               <div className="stat"><b>{doneCount} / 12</b><span>{t(UI.missions)}</span></div>
             </div>
-            <button className="cta" onClick={() => S.run ? router.push(`/mission/${S.run.missionId}${S.run.phase === "learn" ? "" : "/" + S.run.phase}`) : startMission(nextMission)}>
+            <Link className="cta" href={S.run ? `/mission/${S.run.missionId}${S.run.phase === "learn" ? "" : "/" + S.run.phase}` : `/mission/${nextMission.id}`}
+              onClick={() => { if (!S.run) mut(d => { d.run = { missionId: nextMission.id, phase: "learn", index: 0, answers: [null, null, null], picked: null, orders: makeOrders(nextMission) }; }); }}>
               <span>{t(UI.continue)} · {t(S.run ? missionById(S.run.missionId).title : nextMission.title)}</span><span aria-hidden="true">→</span>
-            </button>
+            </Link>
             <p className="sub" style={{ marginTop: "1rem" }}>
               {rank.next ? `${(rank.next.at - points).toLocaleString()} ${t(UI.toNext)} ${rank.next[lang]}` : t(UI.maxRank)}
               {" · "}{S.synced ? t(UI.synced) : t(UI.savedDevice)}
