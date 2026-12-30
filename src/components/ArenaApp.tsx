@@ -9,7 +9,7 @@ import { SHIELDS, cleanShield } from "@/lib/shield";
 type View = "home" | "journey" | "ranks" | "profile" | "play" | "presenter" | "review" | "admin" | "adminLogin" | "login" | "ai";
 export interface InitialPlayer { id: string; username: string; nickname: string; classCode: string; shield: string }
 const PATHS: Record<string, View> = { "/": "home", "/journey": "journey", "/ranks": "ranks", "/profile": "profile",
-  "/login": "login", "/review": "review", "/presenter": "presenter",
+  "/login": "login", "/register": "login", "/review": "review", "/presenter": "presenter",
   "/admin": "admin", "/admin/login": "adminLogin", "/ai": "ai" };
 interface Result { best: number; stars: number; attempts: number }
 interface Ev { missionId: string; q: number; correct: boolean; ts: number }
@@ -103,6 +103,8 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
   const [boardMode, setBoardMode] = useState("local");
   const [boardScope, setBoardScope] = useState<"all" | "class">("all");
   const [nick, setNick] = useState("");
+  const [authMode, setAuthMode] = useState<"login" | "register">("register");
+  const [regName, setRegName] = useState(""); const [regClass, setRegClass] = useState("");
   const [password, setPassword] = useState(""); const [authMsg, setAuthMsg] = useState(""); const [busy, setBusy] = useState(false);
   const [adminPw, setAdminPw] = useState(""); const [adminMsg, setAdminMsg] = useState("");
   const [accounts, setAccounts] = useState<{ id: string; username: string; nickname: string; classCode: string; points: number; missions: number }[] | null>(null);
@@ -216,13 +218,15 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
   const auth = async () => {
     setBusy(true); setAuthMsg("");
     try {
-      const r = await fetch("/api/auth/login", {
+      const r = await fetch(authMode === "register" ? "/api/auth/register" : "/api/auth/login", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ username: nick, password }) });
+        body: JSON.stringify({ name: nick, username: nick, password }) });
       const d = await r.json();
       if (!r.ok) { setAuthMsg(d.error ?? "Something went wrong. Try again."); return; }
       await applyAccount(d); setPassword(""); router.push("/profile");
-      setAuthMsg(lang === "en" ? `Logged in as ${d.username}. Your points now sync on every device.` : `${d.username} အနေနဲ့ login ဝင်ပြီးပြီ။ Points တွေက စက်တိုင်းမှာ sync ဖြစ်နေမယ်။`);
+      setAuthMsg(lang === "en"
+        ? (authMode === "register" ? `Account created. You are logged in as ${d.username}.` : `Logged in as ${d.username}. Your points now sync on every device.`)
+        : (authMode === "register" ? `Account ဖွင့်ပြီးပြီ။ ${d.username} အနေနဲ့ login ဝင်ထားတယ်။` : `${d.username} အနေနဲ့ login ဝင်ပြီးပြီ။ Points တွေက စက်တိုင်းမှာ sync ဖြစ်နေမယ်။`));
     } catch { setAuthMsg(lang === "en" ? "No connection. Guest play still works." : "Connection မရှိဘူး။ Guest အနေနဲ့တော့ ကစားလို့ရသေးတယ်။"); }
     finally { setBusy(false); }
   };
@@ -550,8 +554,8 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
               : lang === "en" ? "Your account" : "ကိုယ့် account"}
           </h2>
           <p className="sub">{lang === "en"
-            ? "Accounts are created by the admin only. Log in with the username and PIN your teacher gave you, and your points and leaderboard follow you on every device. Guest play still works without an account."
-            : "Account ကို admin ကပဲ ဖွင့်ပေးတာ။ ဆရာပေးထားတဲ့ username နဲ့ PIN နဲ့ login ဝင်။ Points နဲ့ leaderboard က စက်တိုင်းမှာ လိုက်လာမယ်။ Account မရှိလည်း guest အနေနဲ့ ကစားလို့ရတယ်။"}</p>
+            ? "Just your name and a PIN. One tap and your account is ready, points and leaderboard follow you on every device."
+            : "နာမည်နဲ့ PIN ပဲ လိုတယ်။ တစ်ချက်နှိပ်လိုက်တာနဲ့ account ရပြီ။ Points နဲ့ leaderboard က စက်တိုင်းမှာ လိုက်လာမယ်။"}</p>
           {S.username ? (
             <>
               <p className="sub">{S.classCode} · {points.toLocaleString()} {t(UI.points)} · {t(UI.synced)}</p>
@@ -559,12 +563,17 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
             </>
           ) : (
             <>
-              <label className="flabel" htmlFor="nick">Username</label>
-              <input id="nick" className="input" value={nick} placeholder="e.g. player-a1b2c3" autoComplete="username" onChange={e => setNick(e.target.value)} maxLength={24} />
-              <label className="flabel" htmlFor="pw">{lang === "en" ? "Password or PIN" : "Password / PIN"}</label>
-              <input id="pw" className="input" type="password" value={password} placeholder="e.g. 1234" autoComplete="current-password" onChange={e => setPassword(e.target.value)} maxLength={64} />
+              <label className="flabel" htmlFor="nick">{lang === "en" ? "Your name" : "ကိုယ့်နာမည်"}</label>
+              <input id="nick" className="input" value={nick} placeholder={lang === "en" ? "e.g. Aung" : "ဥပမာ အောင်"} autoComplete="username" onChange={e => setNick(e.target.value)} maxLength={24} />
+              <label className="flabel" htmlFor="pw">PIN</label>
+              <input id="pw" className="input" type="password" inputMode="numeric" value={password} placeholder="e.g. 1234" autoComplete={authMode === "register" ? "new-password" : "current-password"} onChange={e => setPassword(e.target.value)} maxLength={64} />
               <button className="cta" onClick={auth} disabled={busy || !nick.trim() || !password}>
-                <span>{busy ? "…" : lang === "en" ? "Log in" : "Login ဝင်"}</span><span aria-hidden="true">→</span>
+                <span>{busy ? "…" : authMode === "register" ? (lang === "en" ? "Create account" : "Account ဖွင့်မယ်") : (lang === "en" ? "Log in" : "Login ဝင်")}</span><span aria-hidden="true">→</span>
+              </button>
+              <button type="button" className="ghost" style={{ marginTop: ".8rem" }} onClick={() => setAuthMode(authMode === "register" ? "login" : "register")}>
+                {authMode === "register"
+                  ? (lang === "en" ? "Already have an account? Log in" : "Account ရှိပြီးသားလား? Login ဝင်")
+                  : (lang === "en" ? "New here? Create account" : "အသစ်လား? Account ဖွင့်မယ်")}
               </button>
             </>
           )}
