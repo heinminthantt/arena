@@ -85,7 +85,20 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
   const routeMissionId = missionMatch?.[1] ?? "";
   const routePhase = (missionMatch?.[2] ?? "learn") as Run["phase"];
   const view: View = missionMatch ? "play" : (PATHS[pathname] ?? "home");
-  const [S, setS] = useState<State | null>(null);
+  /* Server-render the full first screen instead of a heading-only
+     loading state. Big touchscreens and slow networks then show the
+     real page immediately; saved progress merges in after mount. */
+  const [S, setS] = useState<State>(() => {
+    const initial = { ...fresh(), lang: initialLang };
+    if (initialPlayer) { initial.playerId = initialPlayer.id; initial.username = initialPlayer.username;
+      initial.nickname = initialPlayer.nickname; initial.classCode = initialPlayer.classCode;
+      initial.shield = cleanShield(initialPlayer.shield); initial.synced = true; }
+    const routeMission = MISSIONS.find(m => m.id === routeMissionId);
+    if (routeMission) initial.run = { missionId: routeMissionId, phase: routePhase, index: 0,
+      answers: [null, null, null], picked: null,
+      orders: routeMission.quiz.map(q => q.options.map((_, i) => i)) };
+    return initial;
+  });
   const [board, setBoard] = useState<{ nickname: string; classCode: string; shield?: string; points: number; stars: number; missions: number }[]>([]);
   const [boardMode, setBoardMode] = useState("local");
   const [boardScope, setBoardScope] = useState<"all" | "class">("all");
@@ -124,8 +137,8 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
       if (!d.player) return;
       const sync = await fetch("/api/sync", { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ results: initial.results, shield: initial.shield }) }).then(r => r.json()).catch(() => null);
-      setS(prev => prev ? { ...prev, playerId: d.player.id, username: d.player.username ?? "", nickname: d.player.nickname,
-        classCode: d.player.classCode, shield: cleanShield(sync?.shield ?? d.player.shield ?? prev.shield), synced: true, results: sync?.results ?? d.results ?? prev.results } : prev);
+      setS(prev => ({ ...prev, playerId: d.player.id, username: d.player.username ?? "", nickname: d.player.nickname,
+        classCode: d.player.classCode, shield: cleanShield(sync?.shield ?? d.player.shield ?? prev.shield), synced: true, results: sync?.results ?? d.results ?? prev.results }));
     }).catch(() => {});
   }, []);
   useEffect(() => { if (S && loaded.current) { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* full */ } } }, [S]);
@@ -137,12 +150,12 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
       .catch(() => setAccounts(null));
   }, [view]);
 
-  const points = useMemo(() => S ? Object.values(S.results).reduce((a, r) => a + r.best, 0) : 0, [S]);
-  const doneCount = S ? Object.keys(S.results).length : 0;
-  const totalStars = S ? Object.values(S.results).reduce((a, r) => a + r.stars, 0) : 0;
+  const points = useMemo(() => Object.values(S.results).reduce((a, r) => a + r.best, 0), [S]);
+  const doneCount = Object.keys(S.results).length;
+  const totalStars = Object.values(S.results).reduce((a, r) => a + r.stars, 0);
 
   useEffect(() => {
-    if (view !== "ranks" || !S) return;
+    if (view !== "ranks") return;
     const load = () => fetch(boardScope === "class" && S.classCode
       ? `/api/leaderboard?classCode=${encodeURIComponent(S.classCode)}`
       : "/api/leaderboard")
@@ -156,10 +169,9 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, S?.classCode, boardScope]);
 
-  if (!S) return <main className="shell"><p className="kicker" style={{ paddingTop: "3rem" }}>CyberShield Arena</p></main>;
   const lang = S.lang;
   const t = (x: L) => x[lang];
-  const mut = (fn: (d: State) => void) => setS(prev => { if (!prev) return prev; const n: State = JSON.parse(JSON.stringify(prev)); fn(n); return n; });
+  const mut = (fn: (d: State) => void) => setS(prev => { const n: State = JSON.parse(JSON.stringify(prev)); fn(n); return n; });
   const rank = rankFor(points);
   const nextMission = MISSIONS.find(m => !S.results[m.id]) ?? MISSIONS[MISSIONS.length - 1];
   const missionById = (id: string) => MISSIONS.find(m => m.id === id) ?? MISSIONS[0];
@@ -210,8 +222,8 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
       const d = await r.json();
       if (!r.ok) { setAuthMsg(d.error ?? "Something went wrong. Try again."); return; }
       await applyAccount(d); setPassword(""); router.push("/profile");
-      setAuthMsg(lang === "en" ? `Logged in as ${d.username}. Your points now sync on every device.` : `${d.username} အဖြစ် ဝင်ပြီးပြီ။ Points တွေ စက်တိုင်းမှာ sync ဖြစ်မယ်။`);
-    } catch { setAuthMsg(lang === "en" ? "No connection. Guest play still works." : "Connection မရှိပါ။ Guest အဖြစ် ကစားလို့ရပါတယ်။"); }
+      setAuthMsg(lang === "en" ? `Logged in as ${d.username}. Your points now sync on every device.` : `${d.username} အနေနဲ့ login ဝင်ပြီးပြီ။ Points တွေက စက်တိုင်းမှာ sync ဖြစ်နေမယ်။`);
+    } catch { setAuthMsg(lang === "en" ? "No connection. Guest play still works." : "Connection မရှိဘူး။ Guest အနေနဲ့တော့ ကစားလို့ရသေးတယ်။"); }
     finally { setBusy(false); }
   };
   const logout = async () => {
@@ -258,7 +270,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
 
   const aiFallback = lang === "en"
     ? "Shield AI is resting right now. The missions still work, and the explanation above is the important part. Try again in a little while."
-    : "Shield AI အခု အနားယူနေတယ်။ Mission တွေက ပုံမှန်အလုပ်လုပ်တယ်၊ အပေါ်က ရှင်းပြချက်က အရေးကြီးဆုံးပဲ။ ခဏနေမှ ပြန်စမ်းပါ။";
+    : "Shield AI အခု ခဏ အနားယူနေတယ်။ Mission တွေကတော့ ပုံမှန်အတိုင်း ကစားလို့ရတယ်၊ အပေါ်က ရှင်းပြချက်က အရေးကြီးဆုံးပဲ။ ခဏနေမှ ပြန်စမ်းကြည့်။";
   const askAi = async (question: string) => {
     const q = question.trim(); if (!q || aiBusy) return;
     setAiMsgs(prev => [...prev, { role: "you", text: q }]); setAiInput(""); setAiBusy(true);
@@ -284,7 +296,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
   const explainBlock = (context: string) => (
     <div style={{ marginTop: "1rem" }}>
       <button className="ghost" onClick={() => explainAi(context)} disabled={explainBusy}>
-        {explainBusy ? "…" : lang === "en" ? "Explain with AI" : "AI နဲ့ ရှင်းပြပါ"}
+        {explainBusy ? "…" : lang === "en" ? "Explain with AI" : "AI ကို ရှင်းပြခိုင်း"}
       </button>
       {explain ? <p className="feedback" role="status"><b>Shield AI.</b> {explain}</p> : null}
     </div>
@@ -330,7 +342,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
       <div className="fade">
         <div className="hero-wrap">
           <div>
-            <h1 className="hero">{lang === "en" ? <>Learn.<br />Play.<br />Earn your<br /><em>shield.</em></> : <>သင်ယူ။<br />ကစား။<br /><em>ဒိုင်း</em> ရယူပါ။</>}</h1>
+            <h1 className="hero">{lang === "en" ? <>Learn.<br />Play.<br />Earn your<br /><em>shield.</em></> : <>သင်ယူ။<br />ကစား။<br />ကိုယ့်<em>ဒိုင်း</em>ကို<br />ရယူ။</>}</h1>
             <p className="lede">{t(UI.intro)}</p>
           </div>
           <div>
@@ -346,7 +358,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
               {rank.next ? `${(rank.next.at - points).toLocaleString()} ${t(UI.toNext)} ${rank.next[lang]}` : t(UI.maxRank)}
               {" · "}{S.synced ? t(UI.synced) : t(UI.savedDevice)}
             </p>
-            <Link className="ghost" href="/ai" style={{ marginTop: ".4rem" }}>{lang === "en" ? "Ask Shield AI about scams" : "လိမ်နည်းတွေအကြောင်း Shield AI ကို မေးပါ"}</Link>
+            <Link className="ghost" href="/ai" style={{ marginTop: ".4rem" }}>{lang === "en" ? "Ask Shield AI about scams" : "လိမ်နည်းတွေအကြောင်း Shield AI ကို မေးကြည့်"}</Link>
           </div>
         </div>
         <div className="grid2">
@@ -522,7 +534,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
                       title={points < s.at ? `Unlocks at ${s.at.toLocaleString()} points` : "Choose this shield colour"}
                       onClick={() => chooseShield(s.color)} />
                     <small style={{ color: "var(--faint)", fontSize: ".72rem", fontWeight: 700 }}>
-                      {points < s.at ? `${s.at.toLocaleString()} pts` : S.shield === s.color ? (lang === "en" ? "Current" : "အခု") : (lang === "en" ? "Open" : "ပွင့်ပြီ")}
+                      {points < s.at ? `${s.at.toLocaleString()} pts` : S.shield === s.color ? (lang === "en" ? "Current" : "အခုသုံး") : (lang === "en" ? "Open" : "ပွင့်ပြီ")}
                     </small>
                   </span>
                 ))}
@@ -532,16 +544,16 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
         </div>
         <div className="card">
           <h2 style={{ margin: "0 0 .4rem", fontSize: "1.15rem" }}>
-            {S.username ? (lang === "en" ? `Logged in as ${S.username}` : `${S.username} အဖြစ် ဝင်ထားတယ်`)
-              : lang === "en" ? "Your account" : "သင့် account"}
+            {S.username ? (lang === "en" ? `Logged in as ${S.username}` : `${S.username} အနေနဲ့ ဝင်ထားတယ်`)
+              : lang === "en" ? "Your account" : "ကိုယ့် account"}
           </h2>
           <p className="sub">{lang === "en"
             ? "Accounts are created by the admin only. Log in with the username and PIN your teacher gave you, and your points and leaderboard follow you on every device. Guest play still works without an account."
-            : "Account ကို admin ပဲ ဖွင့်ပေးတယ်။ ဆရာပေးတဲ့ username နဲ့ PIN နဲ့ ဝင်ပါ။ Points နဲ့ leaderboard က စက်တိုင်းမှာ လိုက်လာမယ်။ Account မရှိဘဲ guest အဖြစ်လည်း ကစားလို့ရတယ်။"}</p>
+            : "Account ကို admin ကပဲ ဖွင့်ပေးတာ။ ဆရာပေးထားတဲ့ username နဲ့ PIN နဲ့ login ဝင်။ Points နဲ့ leaderboard က စက်တိုင်းမှာ လိုက်လာမယ်။ Account မရှိလည်း guest အနေနဲ့ ကစားလို့ရတယ်။"}</p>
           {S.username ? (
             <>
               <p className="sub">{S.classCode} · {points.toLocaleString()} {t(UI.points)} · {t(UI.synced)}</p>
-              <button className="cta" onClick={logout}><span>{lang === "en" ? "Log out" : "ထွက်မယ်"}</span><span aria-hidden="true">→</span></button>
+              <button className="cta" onClick={logout}><span>{lang === "en" ? "Log out" : "Logout ထွက်"}</span><span aria-hidden="true">→</span></button>
             </>
           ) : (
             <>
@@ -550,7 +562,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
               <label className="flabel" htmlFor="pw">{lang === "en" ? "Password or PIN" : "Password / PIN"}</label>
               <input id="pw" className="input" type="password" value={password} placeholder="e.g. 1234" autoComplete="current-password" onChange={e => setPassword(e.target.value)} maxLength={64} />
               <button className="cta" onClick={auth} disabled={busy || !nick.trim() || !password}>
-                <span>{busy ? "…" : lang === "en" ? "Log in" : "ဝင်မယ်"}</span><span aria-hidden="true">→</span>
+                <span>{busy ? "…" : lang === "en" ? "Log in" : "Login ဝင်"}</span><span aria-hidden="true">→</span>
               </button>
             </>
           )}
@@ -625,34 +637,34 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
   if (view === "ai") {
     const suggestions = lang === "en"
       ? ["Someone asked for my KPay OTP. What do I do?", "How do I spot a fake online shop?", "A voice message sounds like my friend asking for money. Is it real?", "How do I make a strong password I can remember?"]
-      : ["KPay OTP တောင်းလာတယ်။ ဘာလုပ်ရမလဲ?", "Online shop အတုကို ဘယ်လိုသိနိုင်လဲ?", "သူငယ်ချင်းအသံနဲ့ ပိုက်ဆံတောင်းတဲ့ voice message လာတယ်။ အစစ်လား?", "မှတ်မိလွယ်တဲ့ password ခိုင်ခိုင်မာမာ ဘယ်လိုလုပ်ရမလဲ?"];
+      : ["တစ်ယောက်က KPay OTP တောင်းနေတယ်။ ဘာလုပ်ရမလဲ?", "Online shop အတုကို ဘယ်လိုသိနိုင်မလဲ?", "သူငယ်ချင်း အသံနဲ့ ပိုက်ဆံ တောင်းတဲ့ voice message ရောက်လာတယ်။ အစစ်လား?", "မှတ်မိလွယ်ပြီး ခိုင်တဲ့ password ဘယ်လိုလုပ်ရမလဲ?"];
     body = (
       <div className="fade">
         <h1 className="h-title">Shield AI</h1>
         <p className="sub">{lang === "en"
           ? "Ask about scams, OTP safety, passwords, fake shops and deepfakes. Short, simple answers."
-          : "လိမ်နည်း၊ OTP လုံခြုံရေး၊ password၊ shop အတုနဲ့ deepfake အကြောင်း မေးပါ။ အဖြေတိုတို ရှင်းရှင်းပဲ။"}</p>
+          : "လိမ်နည်းတွေ၊ OTP လုံခြုံရေး၊ password၊ ဆိုင်အတုနဲ့ deepfake အကြောင်း မေးကြည့်။ အဖြေကို တိုတိုရှင်းရှင်းပဲ ပေးမယ်။"}</p>
         <div style={{ display: "flex", gap: ".6rem", flexWrap: "wrap", margin: "1.2rem 0" }}>
           {suggestions.map(q => <button key={q} className="ghost" onClick={() => askAi(q)} disabled={aiBusy}>{q}</button>)}
         </div>
         {aiMsgs.map((msg, i) => (
           <div key={i} className="msg" style={msg.role === "you" ? { borderLeftColor: "var(--ink)" } : undefined}>
-            <div className="from">{msg.role === "you" ? (lang === "en" ? "You" : "သင်") : "Shield AI"}</div>
+            <div className="from">{msg.role === "you" ? (lang === "en" ? "You" : "ကိုယ်") : "Shield AI"}</div>
             {msg.text}
           </div>
         ))}
         {aiBusy ? <p className="sub" role="status">Shield AI…</p> : null}
-        <label className="flabel" htmlFor="aiq">{lang === "en" ? "Your question" : "သင့်မေးခွန်း"}</label>
+        <label className="flabel" htmlFor="aiq">{lang === "en" ? "Your question" : "မေးချင်တာ"}</label>
         <input id="aiq" className="input" value={aiInput} maxLength={500}
-          placeholder={lang === "en" ? "e.g. Is this QR code safe to scan?" : "ဥပမာ ဒီ QR code scan လုပ်လို့ လုံခြုံလား?"}
+          placeholder={lang === "en" ? "e.g. Is this QR code safe to scan?" : "ဥပမာ ဒီ QR code ကို scan လုပ်ရင် လုံခြုံလား?"}
           onChange={e => setAiInput(e.target.value)}
           onKeyDown={e => { if (e.key === "Enter") askAi(aiInput); }} />
         <button className="cta lime" onClick={() => askAi(aiInput)} disabled={aiBusy || !aiInput.trim()}>
-          <span>{lang === "en" ? "Ask Shield AI" : "Shield AI ကို မေးမယ်"}</span><span aria-hidden="true">→</span>
+          <span>{lang === "en" ? "Ask Shield AI" : "Shield AI ကို မေး"}</span><span aria-hidden="true">→</span>
         </button>
         <p className="sub" style={{ marginTop: "1.2rem" }}>{lang === "en"
           ? "Never type passwords, OTP codes, PINs or personal information here. Questions are sent to Google Gemini to generate answers, and on the free tier Google may use them to improve its products."
-          : "Password၊ OTP၊ PIN နဲ့ ကိုယ်ရေးအချက်အလက်တွေ ဒီမှာ လုံးဝ မရိုက်ပါနဲ့။ မေးခွန်းတွေကို အဖြေထုတ်ဖို့ Google Gemini ဆီ ပို့တယ်၊ free tier မှာ Google က သူ့ product တွေ တိုးတက်ဖို့ သုံးနိုင်တယ်။"}</p>
+          : "Password၊ OTP၊ PIN နဲ့ ကိုယ်ရေးအချက်အလက်တွေကို ဒီမှာ လုံးဝ မရိုက်နဲ့။ မေးခွန်းတွေကို အဖြေထုတ်ဖို့ Google Gemini ဆီ ပို့တယ်။ Free tier မှာဆိုရင် Google က သူ့ product တွေ ပိုကောင်းလာဖို့ အဲဒါတွေကို သုံးနိုင်တယ်။"}</p>
       </div>
     );
   }
