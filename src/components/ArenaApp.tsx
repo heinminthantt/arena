@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { CHAPTERS, MISSIONS, UI, type L, type Lang, type Mission } from "@/lib/content";
 import { MAX_MISSION_SCORE, rankFor, runScore, starsFor } from "@/lib/scoring";
 import { SHIELDS, cleanShield } from "@/lib/shield";
+import ArenaQr from "@/components/ArenaQr";
 
 type View = "home" | "journey" | "ranks" | "profile" | "play" | "presenter" | "review" | "admin" | "adminLogin" | "login" | "ai";
 export interface InitialPlayer { id: string; username: string; nickname: string; classCode: string; shield: string }
@@ -349,6 +350,7 @@ export default function ArenaApp({ initialLang = "en", initialPlayer = null }:
           <div>
             <h1 className="hero">{lang === "en" ? <>Learn.<br />Play.<br />Earn your<br /><em>shield.</em></> : <>သင်ယူ။<br />ကစား။<br />ကိုယ့်<em>ဒိုင်း</em>ကို<br />ရယူ။</>}</h1>
             <p className="lede">{t(UI.intro)}</p>
+            <ArenaQr lang={lang} />
           </div>
           <div>
             <div className="stats">
